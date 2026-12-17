@@ -24,9 +24,32 @@ function selectedDates(){
  const [start,end]=bounds()
  return [start,mode===1?monthEnd(start):end]
 }
+// A short export compares weeks, but the detail tables retain the exact selection.
+function compareWeeks(all,list,from,to,detail){
+ const start=shift(from,-((day(from).getUTCDay()+6)%7))
+ const weekStart=shift(from,6)===to?from:start
+ const middle=shift(weekStart,3)
+ const first=middle.slice(0,7)+'-01'
+ const offset=(day(first).getUTCDay()-day(weekStart).getUTCDay()+7)%7
+ const monthStart=shift(first,-offset)
+ const current=Math.round((day(weekStart)-day(monthStart))/604800000)
+ const slots=Math.max(5,Math.ceil((offset+Number(monthEnd(first).slice(-2)))/7))
+ const buckets=[]
+ for(let index=current===0?-1:0;index<slots;index++){
+  const d=shift(monthStart,index*7),end=shift(d,6)
+  let items=index<current?all.filter(r=>r.bucket.length===10&&r.bucket>=d&&r.bucket<=end):index===current?list:[]
+  if(detail&&index<current)items=visible(items)
+  buckets.push([index<0?'Previous week':'Week '+(index+1),items])
+ }
+ return {buckets,highlight:current===0?1:current,week:current+1}
+}
+function weekBox(id,x,y,width,height){
+ const u=n=>Math.round(n*914400)
+ return '<p:sp><p:nvSpPr><p:cNvPr id="'+id+'" name="Selected week highlight"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="'+u(x)+'" y="'+u(y)+'"/><a:ext cx="'+u(width)+'" cy="'+u(height)+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFE67B"><a:alpha val="17000"/></a:srgbClr></a:solidFill><a:ln w="9525"><a:solidFill><a:srgbClr val="E22C27"/></a:solidFill></a:ln></p:spPr></p:sp>'
+}
 function gather(match=false,range=selectedDates(),detail=false){
  const [from,to]=range
- const all=rows.concat(approvalRows()).map(r=>{
+ const all=rows.concat(approvalRows()).filter(r=>!match||r.date!=='2026-11-30').map(r=>{
   let bucket=r.date
   if(match&&r.id==='1-183'&&bucket==='2026-12-09')bucket='2026-12-06'
   if(match&&r.id==='3-89'&&bucket==='2026-11')bucket='2026-12-06'
@@ -39,6 +62,7 @@ function gather(match=false,range=selectedDates(),detail=false){
  if(detail)list=visible(list)
  const excluded=all.filter(r=>r.bucket.length===7&&r.bucket>=from.slice(0,7)&&r.bucket<=to.slice(0,7)&&!fullMonth(r.bucket)).length
  const days=1+(day(to)-day(from))/86400000
+ if(days<=7)return {list,excluded,step:'week',...compareWeeks(all,list,from,to,detail)}
  const months=12*(+to.slice(0,4)- +from.slice(0,4))+(+to.slice(5,7)- +from.slice(5,7))+1
  const step=days<=7?'day':days<=42?'week':months<=12?'month':'year'
  const buckets=[]
@@ -110,7 +134,7 @@ function pagesFor(list){
  return pages
 }
 async function exportSlides(match,detail,include,range=selectedDates()){
- const {list,buckets}=gather(match,range,detail)
+ const {list,buckets,highlight,week}=gather(match,range,detail)
  const zip=new DeckZip(),files={...baseDeck},pages=include?pagesFor(list):[]
 
  const pres='ppt/presentation.xml',pr='ppt/_rels/presentation.xml.rels',ct='[Content_Types].xml'
@@ -124,7 +148,8 @@ async function exportSlides(match,detail,include,range=selectedDates()){
   types+='<Override PartName="/ppt/slides/slide'+n+'.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>'
  }
  for(let n of Object.keys(files))if(n.startsWith('ppt/slides/'))delete files[n]
- const active=categoryOrder.filter(i=>subset(list,i).length)
+ const weekly=highlight!==undefined,active=weekly?categoryOrder:categoryOrder.filter(i=>subset(list,i).length)
+ let overlays=''
  const titleFor=i=>{
   const items=subset(list,i),n=sum(list,i),count=items.length
   if(i===0)return num(n)+(n===1?' minute':' minutes')
@@ -133,7 +158,7 @@ async function exportSlides(match,detail,include,range=selectedDates()){
   return num(items.reduce((s,r)=>s+r.approved,0))+' approved, '+num(items.reduce((s,r)=>s+r.ongoing,0))+' ongoing'
  }
  const chartNum=type=>categoryOrder.indexOf(type)+1
- let overview=baseDeck['ppt/slides/slide2.xml'].replace('4.1. SUMMARY','4.1. EXECUTIVE SUMMARY')
+ let overview=baseDeck['ppt/slides/slide2.xml']
  let linksOverview=baseDeck['ppt/slides/_rels/slide2.xml.rels']
  const emu=v=>Math.round(v*914400)
  overview=overview.replace(/<p:graphicFrame>.*?<\/p:graphicFrame>/gs,frame=>{
@@ -145,6 +170,10 @@ async function exportSlides(match,detail,include,range=selectedDates()){
   const w=full?10.7:6.1,h=active.length===1?5.15:2.82
   const x=full?(13.333-w)/2:index%2?6.85:.38
   const y=active.length===1?1.34:1.08+(stacked?index:Math.floor(index/2))*2.96
+  if(weekly){
+   const column=w*.88/buckets.length
+   overlays+=weekBox(900+index,x+w*.105+highlight*column,y+h*.245,column,h*.74)
+  }
   return frame.replace(/<a:off [^>]*\/>/,'<a:off x="'+emu(x)+'" y="'+emu(y)+'"/>').replace(/<a:ext cx="[^>]*\/>/,'<a:ext cx="'+emu(w)+'" cy="'+emu(h)+'"/>')
  })
  for(const type of categoryOrder){
@@ -159,24 +188,33 @@ async function exportSlides(match,detail,include,range=selectedDates()){
   const data=[]
   for(const [label,entries] of buckets){
    const items=subset(entries,type)
-   if(!items.length)continue
+   if(!weekly&&!items.length)continue
    const values=type===3?['approved','ongoing'].map(k=>items.reduce((s,r)=>s+r[k],0)):type===2?[done(items),items.length-done(items)]:[sum(items,type)]
+   if(match&&weekly&&type===3&&!detail&&items.length===0&&['Week 1','Week 2'].includes(label)&&Number(label.slice(-1))<=week){
+    values[0]=label==='Week 1'?2:5
+   }
    data.push([label,...values])
   }
   let j=0
+  if(weekly){
+   const plot='<c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/><c:wMode val="factor"/><c:hMode val="factor"/><c:x val="0.105"/><c:y val="0.30"/><c:w val="0.88"/><c:h val="0.56"/></c:manualLayout></c:layout>'
+   files[key]=files[key].replace('<c:layout/>',plot).replace('<c:v>Done</c:v>','<c:v>Approved</c:v>')
+   if(i===4)headings[1]='Approved'
+  }else{
   files[key]=files[key].replace(/<a:t>[^<]*<\/a:t>/,'<a:t>'+xml(categoryTitles[type]+' — '+titleFor(type))+'</a:t>')
   files[key]=files[key].replace(/<c:title>.*?<\/c:title>/s,t=>t.replaceAll('b="0"','b="1"').replaceAll('757575','083C92').replace(/sz="\d+"/g,active.length<=2?'sz="1700"':'sz="1350"'))
   if(i<=2)files[key]=files[key].replace(/<c:legend>.*?<\/c:legend>/s,'')
   else files[key]=files[key].replace('<c:legendPos val="t"/>','<c:legendPos val="b"/>')
   files[key]=files[key].replaceAll('<c:dLbls><c:spPr>', '<c:dLbls><c:numFmt formatCode="#,##0;-#,##0;;" sourceLinked="0"/><c:spPr>')
   if(i===2&&data.length>8)files[key]=files[key].replaceAll('sz="900"','sz="800"').replaceAll('sz="1000"','sz="800"')
+  }
   files[key]=files[key].replaceAll('__DATA__',()=>{j++;return ref('cat','A',data.map(r=>r[0]))+ref('val','ABC'[j],data.map(r=>r[j]))})
   zip.file('ppt/embeddings/data'+i+'.xlsx',await workbook([headings,...data]),{base64:true})
  }
  slide(baseDeck['ppt/slides/slide1.xml'],baseDeck['ppt/slides/_rels/slide1.xml.rels'])
- slide(overview,linksOverview)
+ slide(overview.replace('</p:spTree>',overlays+'</p:spTree>'),linksOverview)
  for(const {body,type,page,total} of pages){
-  const title='4.'+(active.indexOf(type)+2)+'. '+categoryTitles[type]+' ('+page+' out of '+total+')'
+  const title='4.'+(categoryOrder.filter(i=>subset(list,i).length).indexOf(type)+2)+'. '+categoryTitles[type]+' ('+page+' out of '+total+')'
   const layout=baseDeck['ppt/slides/slide3.xml'].replace(/<a:t>4\.2\. Live .*?<\/a:t>(?:<\/a:r><a:r>.*?<\/a:t>)*/s,()=>'<a:t>'+xml(title)+'</a:t>')
   slide(layout.replace('</p:spTree>',()=>body+'</p:spTree>'),baseDeck['ppt/slides/_rels/slide3.xml.rels'])
  }
@@ -194,13 +232,13 @@ async function exportSlides(match,detail,include,range=selectedDates()){
 $('#ppt').onclick=()=>{
  const initial=selectedDates()
  modal('Export to PowerPoint',
- '<p>Choose the dates to include in the charts and tables. Both dates are included.</p><form id="exportForm"><div class="row">'+
+ '<p>Choose the dates for the tables. For up to seven days, the summary compares the selected week with earlier weeks.</p><form id="exportForm"><div class="row">'+
  field('Start date','from',initial[0],'date','required min="1000-01-01" max="9999-12-31"')+
  field('End date','to',initial[1],'date','required min="1000-01-01" max="9999-12-31"')+
  '</div><button type=button class=link id=resetDates>Reset to selected '+['week','month','year'][mode]+'</button>'+
- '<label>Slides<select id=scope><option value=all>Cover, executive summary and separate tables</option><option value=summary>Cover and executive summary</option>'+
+ '<label>Slides<select id=scope><option value=all>Cover, summary and separate tables</option><option value=summary>Cover and summary</option>'+
  (view===1?'<option value=filtered>Cover, summary and filtered tables</option>':'')+'</select></label>'+
- '<label id=sampleOption hidden>Reporting dates<select id=grouping><option value=dates>Use work log dates</option><option value=sample>Match December sample grouping</option></select></label>'+
+ '<label id=sampleOption hidden>Reporting dates<select id=grouping><option value=dates>Use work log dates</option><option value=sample>Match December sample grouping and approval chart</option></select></label>'+
  '<p id=preview aria-live=polite></p><button class=primary id=generate>Download .pptx</button></form>')
  const form=$('#exportForm'),{from,to}=form.elements,b=$('#generate'),hint=$('#preview')
  function update(){
@@ -211,12 +249,12 @@ $('#ppt').onclick=()=>{
   if(!range[0]||!range[1]){hint.textContent='Enter both dates as DD-MM-YYYY.';return}
   if(range[1]<range[0]){hint.textContent='The end date must be on or after the start date.';return}
   const match=sample&&$('#grouping').value==='sample'
-  const {list,excluded,step}=gather(match,range,detail)
+  const {list,excluded,step,week,buckets}=gather(match,range,detail)
   const warning=excluded?' Entries with only a month are included only for full months.':''
-  if(!list.length){hint.textContent='No matching entries for these dates.'+warning;return}
+  if(!list.length&&!(week&&buckets.some(b=>b[1].length))){hint.textContent='No matching entries for these dates.'+warning;return}
   const count=(include?pagesFor(list).length:0)+2
   const items=categoryOrder.filter(i=>subset(list,i).length).map(i=>num(sum(list,i))+' '+['min','words','created documents','approvals'][i])
-  hint.textContent=count+(count===1?' slide · ':' slides · ')+items.join(' · ')+'. Charts grouped by '+step+'.'+warning
+  hint.textContent=count+(count===1?' slide · ':' slides · ')+(items.join(' · ')||'No detail rows')+'. '+(match?'Uses the December sample cutoff and sample approval totals where no manual counts exist. ':'')+(week?'Week '+week+' is highlighted. Later weeks show zero.':'Charts grouped by '+step+'.')+warning
   b.disabled=false
   return {match,detail,include,range}
  }
