@@ -1,0 +1,237 @@
+// The supplied presentation provides the layout, table styles and artwork.
+// Each chart gets a self-contained workbook so Edit Data works away from the source PC.
+const xml=s=>html(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'')
+const relns='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+const rels=content=>'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+content+'</Relationships>'
+const rel=(id,type,path)=>'<Relationship Id="rId'+id+'" Type="'+relns+'/'+type+'" Target="'+path+'"/>'
+async function workbook(data){
+ const book=new DeckZip(),ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+ book.file('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
+ book.file('_rels/.rels',rels(rel(1,'officeDocument','xl/workbook.xml')))
+ book.file('xl/workbook.xml','<workbook xmlns="'+ns+'" xmlns:r="'+relns+'"><sheets><sheet name="Report" sheetId="1" r:id="rId1"/></sheets></workbook>')
+ book.file('xl/_rels/workbook.xml.rels',rels(rel(1,'worksheet','worksheets/sheet1.xml')))
+ book.file('xl/worksheets/sheet1.xml','<worksheet xmlns="'+ns+'"><cols><col min="1" max="3" width="19" customWidth="1"/></cols><sheetData>'+data.map((row,i)=>'<row r="'+(i+1)+'">'+row.map((v,j)=>v==null?'':'<c r="'+'ABC'[j]+(i+1)+'" '+(typeof v==='number'?'><v>'+v+'</v>':'t="inlineStr"><is><t>'+xml(v)+'</t></is>')+'</c>').join('')+'</row>').join('')+'</sheetData></worksheet>')
+ return book.generateAsync({type:'base64'})
+}
+function ref(tag,col,values){
+ const type=tag==='cat'?'str':'num'
+ return '<c:'+tag+'><c:'+type+'Ref><c:f>Report!$'+col+'$2:$'+col+'$'+(values.length+1)+'</c:f><c:'+type+'Cache>'+(tag==='val'?'<c:formatCode>#,##0</c:formatCode>':'')+'<c:ptCount val="'+values.length+'"/>'+values.map((v,i)=>v==null?'':'<c:pt idx="'+i+'"><c:v>'+xml(v)+'</c:v></c:pt>').join('')+'</c:'+type+'Cache></c:'+type+'Ref></c:'+tag+'>'
+}
+function monthEnd(d){
+ return iso(new Date(Date.UTC(+d.slice(0,4),+d.slice(5,7),0)))
+}
+function selectedDates(){
+ const [start,end]=bounds()
+ return [start,mode===1?monthEnd(start):end]
+}
+function gather(match=false,range=selectedDates(),detail=false){
+ const [from,to]=range
+ const all=rows.concat(approvalRows()).map(r=>{
+  let bucket=r.date
+  if(match&&r.id==='1-183'&&bucket==='2026-12-09')bucket='2026-12-06'
+  if(match&&r.id==='3-89'&&bucket==='2026-11')bucket='2026-12-06'
+  if(match&&['3-90','3-91'].includes(r.id)&&bucket==='2026-11')bucket='2026-12-07'
+  return {...r,bucket}
+ })
+ const fullMonth=d=>from<=d+'-01'&&to>=monthEnd(d)
+ const within=r=>r.bucket.length===7?fullMonth(r.bucket):r.bucket>=from&&r.bucket<=to
+ let list=all.filter(within)
+ if(detail)list=visible(list)
+ const excluded=all.filter(r=>r.bucket.length===7&&r.bucket>=from.slice(0,7)&&r.bucket<=to.slice(0,7)&&!fullMonth(r.bucket)).length
+ const days=1+(day(to)-day(from))/86400000
+ const months=12*(+to.slice(0,4)- +from.slice(0,4))+(+to.slice(5,7)- +from.slice(5,7))+1
+ const step=days<=7?'day':days<=42?'week':months<=12?'month':'year'
+ const buckets=[]
+ let start=from
+ while(start<=to){
+  let end=start,label=shortDate(start)
+  if(step==='week'){
+   end=shift(start,6-(day(start).getUTCDay()+6)%7)
+   if(from.endsWith('-01')&&to===monthEnd(from))label='Week '+(buckets.length+1)
+  }else if(step==='month'){
+   end=monthEnd(start)
+   label=fmt(start,{month:'short',year:from.slice(0,4)===to.slice(0,4)?undefined:'2-digit'})
+  }else if(step==='year'){
+   label=start.slice(0,4);end=label+'-12-31'
+  }
+  if(end>to)end=to
+  const data=list.filter(r=>r.bucket.length===7?step!=='week'&&r.bucket>=start.slice(0,7)&&r.bucket<=end.slice(0,7):r.bucket>=start&&r.bucket<=end)
+  buckets.push([label,data,countsBetween(start,end)])
+  if(end===to)break
+  start=shift(end,1)
+ }
+ if(step==='week'&&list.some(r=>r.bucket.length===7))buckets.push(['Month only',list.filter(r=>r.bucket.length===7)])
+ return {list,buckets,excluded,step}
+}
+const shortDate=d=>d?d.split('-').reverse().join('-'):'–'
+const categoryTitles=['Live Translation','Document Translation','Document Creation','Document Approvals']
+const categoryOrder=[0,1,3,2]
+const approvalTable=[
+ formats[2][0].replace('id="6" name="Table 5"','id="9" name="Approval counts"').replace(/<a:gridCol w="\d+"/g,'<a:gridCol w="2802591"'),
+ formats[2][1].replace('>No<','>Date<').replace('>Document Name<','>Approved<').replace('>Status<','>Ongoing<').replace('>Progress<','>Total approvals<'),
+ formats[2][2].replaceAll('FFEB9C','FFFFFF').replaceAll('9C6500','000000'),''
+]
+function pagesFor(list){
+ let pages=[],content='',y=1.15
+ for(const i of categoryOrder){
+  const startPage=pages.length
+  const flush=()=>{if(content)pages.push({type:i,body:content,page:pages.length-startPage+1});content='';y=1.15}
+  let a=subset(list,i)
+  if(!a.length)continue
+  const [frame,head,row,foot]=i===3?approvalTable:formats[i],hh=[.42,.39,.26,.29][i],widths=[[5,76,19,14,12],[4,33,11,11,11,8,12,11,27],[4,59,10,60],[20,20,20,20]][i]
+  let pos=0
+  const colWidths=[.39,3.07,1.1,1.1,1.1,.75,1.05,1.07,2.63]
+  let col=0
+  const tableFrame=i===1?frame.replace(/<a:gridCol w="\d+"/g,()=>'<a:gridCol w="'+Math.round(colWidths[col++]*914400)+'"'):frame
+  while(pos<a.length){
+   let body='',height=hh
+   while(pos<a.length){
+    if(body&&i===2&&a.length-pos===3&&height>4.45)break
+    let r=a[pos],age=r.end&&r.target?Math.round((day(r.end)-day(r.target))/86400000):'–'
+    let values=i===3?[shortDate(r.date),num(r.approved),num(r.ongoing),num(r.amount)]:i===0?[pos+1,r.name,r.info||'–',shortDate(r.date),num(r.amount)]:i===1?[pos+1,r.name,shortDate(r.start),shortDate(r.target),shortDate(r.end),age,r.amount==null?'–':num(r.amount),r.status,r.info||'–']:[pos+1,r.name,r.status,r.info||'–']
+    let lines=Math.max(...values.map((v,k)=>String(v).split('\n').reduce((n,t)=>n+Math.max(1,Math.ceil(t.replace(/[^\x00-\x7f]/g,'xx').length/widths[k])),0)))
+    let h=Math.min(4.8,lines*[.195,.205,.2,.22][i]+.04)
+    if(y+height+h+(i===0?.25:0)>6.93)break
+    let k=0
+    let tr=row.replace(/<a:tr h="\d+"/,'<a:tr h="'+Math.round(h*914400)+'"').replaceAll('__VALUE__',()=>xml(values[k++]))
+    if(i===1&&r.status==='Ongoing')tr=tr.replaceAll('C6EFCE','FFEB9C').replaceAll('006100','9C6500')
+    if(i===2&&r.status==='Done')tr=tr.replaceAll('FFEB9C','C6EFCE').replaceAll('9C6500','006100')
+    body+=tr;height+=h;pos++
+   }
+   if(!body){flush();continue}
+   if(!i&&pos===a.length){body+=foot.replace('__SUM__',num(sum(a,0)));height+=.24}
+   content+=tableFrame.replace(/<a:off x="(\d+)" y="\d+"/,'<a:off x="$1" y="'+Math.round(y*914400)+'"').replace(/<a:ext cx="(\d+)" cy="\d+"/,'<a:ext cx="$1" cy="'+Math.round(height*914400)+'"').replace('__ROWS__',()=>head+body)
+   y+=height+.19
+   if(pos<a.length)flush()
+  }
+  flush()
+  for(const page of pages.slice(startPage))page.total=pages.length-startPage
+ }
+ return pages
+}
+async function exportSlides(match,detail,include,range=selectedDates()){
+ const {list,buckets}=gather(match,range,detail)
+ const zip=new DeckZip(),files={...baseDeck},pages=include?pagesFor(list):[]
+
+ const pres='ppt/presentation.xml',pr='ppt/_rels/presentation.xml.rels',ct='[Content_Types].xml'
+ let ids='',links='',types='',count=0
+ function slide(t,r){
+  let n=++count
+  files['ppt/slides/slide'+n+'.xml']=t
+  files['ppt/slides/_rels/slide'+n+'.xml.rels']=r
+  ids+='<p:sldId id="'+(255+n)+'" r:id="rId'+(100+n)+'"/>'
+  links+=rel(100+n,'slide','slides/slide'+n+'.xml')
+  types+='<Override PartName="/ppt/slides/slide'+n+'.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>'
+ }
+ for(let n of Object.keys(files))if(n.startsWith('ppt/slides/'))delete files[n]
+ const active=categoryOrder.filter(i=>subset(list,i).length)
+ const titleFor=i=>{
+  const items=subset(list,i),n=sum(list,i),count=items.length
+  if(i===0)return num(n)+(n===1?' minute':' minutes')
+  if(i===1)return num(n)+(n===1?' word':' words')
+  if(i===2)return done(items)+' done, '+(count-done(items))+' ongoing'
+  return num(items.reduce((s,r)=>s+r.approved,0))+' approved, '+num(items.reduce((s,r)=>s+r.ongoing,0))+' ongoing'
+ }
+ const chartNum=type=>categoryOrder.indexOf(type)+1
+ let overview=baseDeck['ppt/slides/slide2.xml'].replace('4.1. SUMMARY','4.1. EXECUTIVE SUMMARY')
+ let linksOverview=baseDeck['ppt/slides/_rels/slide2.xml.rels']
+ const emu=v=>Math.round(v*914400)
+ overview=overview.replace(/<p:graphicFrame>.*?<\/p:graphicFrame>/gs,frame=>{
+  const type=categoryOrder[Number(frame.match(/r:id="rId(\d+)"/)[1])-4]
+  const index=active.indexOf(type)
+  if(index<0)return ''
+  const stacked=active.length===2
+  const full=active.length===1||stacked||active.length===3&&index===2
+  const w=full?10.7:6.1,h=active.length===1?5.15:2.82
+  const x=full?(13.333-w)/2:index%2?6.85:.38
+  const y=active.length===1?1.34:1.08+(stacked?index:Math.floor(index/2))*2.96
+  return frame.replace(/<a:off [^>]*\/>/,'<a:off x="'+emu(x)+'" y="'+emu(y)+'"/>').replace(/<a:ext cx="[^>]*\/>/,'<a:ext cx="'+emu(w)+'" cy="'+emu(h)+'"/>')
+ })
+ for(const type of categoryOrder){
+  const i=chartNum(type),key='ppt/charts/chart'+i+'.xml'
+  if(!active.includes(type)){
+   delete files[key];delete files['ppt/charts/_rels/chart'+i+'.xml.rels']
+   linksOverview=linksOverview.replace(/<Relationship [^>]*\/>/g,r=>r.includes('chart'+i+'.xml"')?'':r)
+   files[ct]=files[ct].replace(/<Override [^>]*\/>/g,r=>r.includes('chart'+i+'.xml"')?'':r)
+   continue
+  }
+  const headings=[['Period','Minutes'],['Period','Word Count'],['Period','Done','Ongoing'],['Period','Approved','Ongoing']][type]
+  const data=[]
+  for(const [label,entries] of buckets){
+   const items=subset(entries,type)
+   if(!items.length)continue
+   const values=type===3?['approved','ongoing'].map(k=>items.reduce((s,r)=>s+r[k],0)):type===2?[done(items),items.length-done(items)]:[sum(items,type)]
+   data.push([label,...values])
+  }
+  let j=0
+  files[key]=files[key].replace(/<a:t>[^<]*<\/a:t>/,'<a:t>'+xml(categoryTitles[type]+' — '+titleFor(type))+'</a:t>')
+  files[key]=files[key].replace(/<c:title>.*?<\/c:title>/s,t=>t.replaceAll('b="0"','b="1"').replaceAll('757575','083C92').replace(/sz="\d+"/g,active.length<=2?'sz="1700"':'sz="1350"'))
+  if(i<=2)files[key]=files[key].replace(/<c:legend>.*?<\/c:legend>/s,'')
+  else files[key]=files[key].replace('<c:legendPos val="t"/>','<c:legendPos val="b"/>')
+  files[key]=files[key].replaceAll('<c:dLbls><c:spPr>', '<c:dLbls><c:numFmt formatCode="#,##0;-#,##0;;" sourceLinked="0"/><c:spPr>')
+  if(i===2&&data.length>8)files[key]=files[key].replaceAll('sz="900"','sz="800"').replaceAll('sz="1000"','sz="800"')
+  files[key]=files[key].replaceAll('__DATA__',()=>{j++;return ref('cat','A',data.map(r=>r[0]))+ref('val','ABC'[j],data.map(r=>r[j]))})
+  zip.file('ppt/embeddings/data'+i+'.xlsx',await workbook([headings,...data]),{base64:true})
+ }
+ slide(baseDeck['ppt/slides/slide1.xml'],baseDeck['ppt/slides/_rels/slide1.xml.rels'])
+ slide(overview,linksOverview)
+ for(const {body,type,page,total} of pages){
+  const title='4.'+(active.indexOf(type)+2)+'. '+categoryTitles[type]+' ('+page+' out of '+total+')'
+  const layout=baseDeck['ppt/slides/slide3.xml'].replace(/<a:t>4\.2\. Live .*?<\/a:t>(?:<\/a:r><a:r>.*?<\/a:t>)*/s,()=>'<a:t>'+xml(title)+'</a:t>')
+  slide(layout.replace('</p:spTree>',()=>body+'</p:spTree>'),baseDeck['ppt/slides/_rels/slide3.xml.rels'])
+ }
+ files[pres]=files[pres].replace(/<p:sldIdLst>.*?<\/p:sldIdLst>/,'<p:sldIdLst>'+ids+'</p:sldIdLst>')
+ files[pr]=files[pr].replace(/<Relationship [^>]*Type="[^"]+\/slide"[^>]*\/>/g,'').replace('</Relationships>',links+'</Relationships>')
+ files[ct]=files[ct].replace(/<Override PartName="\/ppt\/slides\/[^>]*\/>/g,'').replace('</Types>',types+'</Types>')
+ files['docProps/app.xml']=files['docProps/app.xml'].replace('__COUNT__',count)
+ for(let [n,v] of Object.entries(files)){
+  if(typeof DOMParser!=='undefined'&&new DOMParser().parseFromString(v,'application/xml').getElementsByTagName('parsererror').length)throw Error('Invalid PowerPoint part '+n)
+  zip.file(n,v)
+ }
+ for(let [n,v] of Object.entries(artwork))zip.file(n,v,{base64:true})
+ return zip.generateAsync({type:'blob'})
+}
+$('#ppt').onclick=()=>{
+ const initial=selectedDates()
+ modal('Export to PowerPoint',
+ '<p>Choose the dates to include in the charts and tables. Both dates are included.</p><form id="exportForm"><div class="row">'+
+ field('Start date','from',initial[0],'date','required min="1000-01-01" max="9999-12-31"')+
+ field('End date','to',initial[1],'date','required min="1000-01-01" max="9999-12-31"')+
+ '</div><button type=button class=link id=resetDates>Reset to selected '+['week','month','year'][mode]+'</button>'+
+ '<label>Slides<select id=scope><option value=all>Cover, executive summary and separate tables</option><option value=summary>Cover and executive summary</option>'+
+ (view===1?'<option value=filtered>Cover, summary and filtered tables</option>':'')+'</select></label>'+
+ '<label id=sampleOption hidden>Reporting dates<select id=grouping><option value=dates>Use work log dates</option><option value=sample>Match December sample grouping</option></select></label>'+
+ '<p id=preview aria-live=polite></p><button class=primary id=generate>Download .pptx</button></form>')
+ const form=$('#exportForm'),{from,to}=form.elements,b=$('#generate'),hint=$('#preview')
+ function update(){
+  b.disabled=true
+  const range=[parseWorkDate(from.value),parseWorkDate(to.value)],detail=$('#scope').value==='filtered',include=$('#scope').value!=='summary'
+  const sample=!detail&&['2026-11-30','2026-12-07'].includes(range[0])&&range[1]===shift(range[0],6)&&rows.some(r=>r.id==='1-183')
+  $('#sampleOption').hidden=!sample
+  if(!range[0]||!range[1]){hint.textContent='Enter both dates as DD-MM-YYYY.';return}
+  if(range[1]<range[0]){hint.textContent='The end date must be on or after the start date.';return}
+  const match=sample&&$('#grouping').value==='sample'
+  const {list,excluded,step}=gather(match,range,detail)
+  const warning=excluded?' Entries with only a month are included only for full months.':''
+  if(!list.length){hint.textContent='No matching entries for these dates.'+warning;return}
+  const count=(include?pagesFor(list).length:0)+2
+  const items=categoryOrder.filter(i=>subset(list,i).length).map(i=>num(sum(list,i))+' '+['min','words','created documents','approvals'][i])
+  hint.textContent=count+(count===1?' slide · ':' slides · ')+items.join(' · ')+'. Charts grouped by '+step+'.'+warning
+  b.disabled=false
+  return {match,detail,include,range}
+ }
+ form.oninput=update;form.onchange=update
+ $('#resetDates').onclick=()=>{[from.value,to.value]=initial.map(d=>fmt(d));validateDate(from);validateDate(to);update()}
+ update()
+ form.onsubmit=async e=>{
+  e.preventDefault()
+  const config=update();if(!config)return
+  const {match,detail,include,range}=config
+  b.disabled=true;b.textContent='Preparing slides…'
+  try{
+   const file=await exportSlides(match,detail,include,range)
+   download('Support-and-Adm-'+(detail?'tables-':'')+range.map(shortDate).join('_to_')+'.pptx',file,file.type)
+   dialog.close()
+  }catch(err){console.error(err);b.textContent='Export failed. Retry';b.disabled=false}
+ }
+}
