@@ -4,18 +4,34 @@ const xml=s=>html(s).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'')
 const relns='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 const rels=content=>'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+content+'</Relationships>'
 const rel=(id,type,path)=>'<Relationship Id="rId'+id+'" Type="'+relns+'/'+type+'" Target="'+path+'"/>'
-async function workbook(data){
+async function workbook(data,averageCount=0){
  const book=new DeckZip(),ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
  book.file('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
  book.file('_rels/.rels',rels(rel(1,'officeDocument','xl/workbook.xml')))
  book.file('xl/workbook.xml','<workbook xmlns="'+ns+'" xmlns:r="'+relns+'"><sheets><sheet name="Report" sheetId="1" r:id="rId1"/></sheets></workbook>')
  book.file('xl/_rels/workbook.xml.rels',rels(rel(1,'worksheet','worksheets/sheet1.xml')))
- book.file('xl/worksheets/sheet1.xml','<worksheet xmlns="'+ns+'"><cols><col min="1" max="3" width="19" customWidth="1"/></cols><sheetData>'+data.map((row,i)=>'<row r="'+(i+1)+'">'+row.map((v,j)=>v==null?'':'<c r="'+'ABC'[j]+(i+1)+'" '+(typeof v==='number'?'><v>'+v+'</v>':'t="inlineStr"><is><t>'+xml(v)+'</t></is>')+'</c>').join('')+'</row>').join('')+'</sheetData></worksheet>')
+ book.file('xl/worksheets/sheet1.xml','<worksheet xmlns="'+ns+'"><cols><col min="1" max="3" width="19" customWidth="1"/></cols><sheetData>'+data.map((row,i)=>'<row r="'+(i+1)+'">'+row.map((v,j)=>v==null?'':'<c r="'+'ABC'[j]+(i+1)+'" '+(typeof v==='number'?'>'+(j===2&&averageCount?'<f>AVERAGE($B$2:$B$'+(averageCount+1)+')</f>':'')+'<v>'+v+'</v>':'t="inlineStr"><is><t>'+xml(v)+'</t></is>')+'</c>').join('')+'</row>').join('')+'</sheetData></worksheet>')
  return book.generateAsync({type:'base64'})
 }
 function ref(tag,col,values){
  const type=tag==='cat'?'str':'num'
  return '<c:'+tag+'><c:'+type+'Ref><c:f>Report!$'+col+'$2:$'+col+'$'+(values.length+1)+'</c:f><c:'+type+'Cache>'+(tag==='val'?'<c:formatCode>#,##0</c:formatCode>':'')+'<c:ptCount val="'+values.length+'"/>'+values.map((v,i)=>v==null?'':'<c:pt idx="'+i+'"><c:v>'+xml(v)+'</c:v></c:pt>').join('')+'</c:'+type+'Cache></c:'+type+'Ref></c:'+tag+'>'
+}
+// Use the column chart axes so the average stays aligned when the chart is edited.
+function addAverage(chart,table,headings,count){
+ if(!count)return chart
+ const average=table.slice(0,count).reduce((sum,r)=>sum+r[1],0)/count
+ const label='Average'
+ // Place one value above the line where there is room between columns.
+ const point=table.reduce((best,row,i)=>row[1]<=table[best][1]?i:best,0)
+ const format='&quot;Avg &quot;#,##0'+(Number.isInteger(average)?'':'.0')
+ const valueLabel='<c:dLbls><c:dLbl><c:idx val="'+point+'"/><c:numFmt formatCode="'+format+'" sourceLinked="0"/><c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="950" b="1"><a:solidFill><a:srgbClr val="B04412"/></a:solidFill></a:defRPr></a:pPr></a:p></c:txPr><c:dLblPos val="t"/><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbl><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>'
+ const axes=chart.match(/<c:axId val="\d+"\/>/g).slice(0,2).join('')
+ const marker=table.length===1?'<c:marker><c:symbol val="dash"/><c:size val="28"/><c:spPr><a:solidFill><a:srgbClr val="D35418"/></a:solidFill></c:spPr></c:marker>':'<c:marker><c:symbol val="none"/></c:marker>'
+ const series='<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/><c:ser><c:idx val="1"/><c:order val="1"/><c:tx><c:v>'+xml(label)+'</c:v></c:tx><c:spPr><a:ln w="25400"><a:solidFill><a:srgbClr val="D35418"/></a:solidFill><a:prstDash val="dash"/></a:ln></c:spPr>'+marker+valueLabel+ref('cat','A',table.map(r=>r[0]))+ref('val','C',table.map(()=>average))+'<c:smooth val="0"/></c:ser><c:marker val="'+(table.length===1?1:0)+'"/><c:smooth val="0"/>'+axes+'</c:lineChart>'
+ headings.push('Average')
+ for(const row of table)row.push(average)
+ return chart.replace('<c:legendPos val="t"/>','<c:legendPos val="t"/><c:legendEntry><c:idx val="1"/><c:delete val="1"/></c:legendEntry>').replace('</c:barChart>',()=>'</c:barChart>'+series)
 }
 function monthEnd(d){
  return iso(new Date(Date.UTC(+d.slice(0,4),+d.slice(5,7),0)))
@@ -148,15 +164,8 @@ async function exportSlides(match,detail,include,range=selectedDates()){
   types+='<Override PartName="/ppt/slides/slide'+n+'.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>'
  }
  for(let n of Object.keys(files))if(n.startsWith('ppt/slides/'))delete files[n]
- const weekly=highlight!==undefined,active=weekly?categoryOrder:categoryOrder.filter(i=>subset(list,i).length)
+ const weekly=highlight!==undefined,active=weekly?categoryOrder:categoryOrder.filter(i=>i>=2||subset(list,i).length)
  let overlays=''
- const titleFor=i=>{
-  const items=subset(list,i),n=sum(list,i),count=items.length
-  if(i===0)return num(n)+(n===1?' minute':' minutes')
-  if(i===1)return num(n)+(n===1?' word':' words')
-  if(i===2)return done(items)+' done, '+(count-done(items))+' ongoing'
-  return num(items.reduce((s,r)=>s+r.approved,0))+' approved, '+num(items.reduce((s,r)=>s+r.ongoing,0))+' ongoing'
- }
  const chartNum=type=>categoryOrder.indexOf(type)+1
  let overview=baseDeck['ppt/slides/slide2.xml']
  let linksOverview=baseDeck['ppt/slides/_rels/slide2.xml.rels']
@@ -185,10 +194,12 @@ async function exportSlides(match,detail,include,range=selectedDates()){
    continue
   }
   const headings=[['Period','Minutes'],['Period','Word Count'],['Period','Done','Ongoing'],['Period','Approved','Ongoing']][type]
+  const emptyCreation=type===2&&!subset(list,type).length
   const data=[]
   for(const [label,entries] of buckets){
    const items=subset(entries,type)
-   if(!weekly&&!items.length)continue
+   if(!weekly&&!items.length&&type!==3&&!(emptyCreation&&label!=='Month only'))continue
+   if(!weekly&&label==='Month only'&&type!==2)continue
    const values=type===3?['approved','ongoing'].map(k=>items.reduce((s,r)=>s+r[k],0)):type===2?[done(items),items.length-done(items)]:[sum(items,type)]
    if(match&&weekly&&type===3&&!detail&&items.length===0&&['Week 1','Week 2'].includes(label)&&Number(label.slice(-1))<=week){
     values[0]=label==='Week 1'?2:5
@@ -201,15 +212,19 @@ async function exportSlides(match,detail,include,range=selectedDates()){
    files[key]=files[key].replace('<c:layout/>',plot).replace('<c:v>Done</c:v>','<c:v>Approved</c:v>')
    if(i===4)headings[1]='Approved'
   }else{
-  files[key]=files[key].replace(/<a:t>[^<]*<\/a:t>/,'<a:t>'+xml(categoryTitles[type]+' — '+titleFor(type))+'</a:t>')
+  files[key]=files[key].replace(/<a:t>[^<]*<\/a:t>/,'<a:t>'+xml(categoryTitles[type])+'</a:t>')
   files[key]=files[key].replace(/<c:title>.*?<\/c:title>/s,t=>t.replaceAll('b="0"','b="1"').replaceAll('757575','083C92').replace(/sz="\d+"/g,active.length<=2?'sz="1700"':'sz="1350"'))
-  if(i<=2)files[key]=files[key].replace(/<c:legend>.*?<\/c:legend>/s,'')
-  else files[key]=files[key].replace('<c:legendPos val="t"/>','<c:legendPos val="b"/>')
+  if(i>2)files[key]=files[key].replace('<c:legendPos val="t"/>','<c:legendPos val="b"/>')
   files[key]=files[key].replaceAll('<c:dLbls><c:spPr>', '<c:dLbls><c:numFmt formatCode="#,##0;-#,##0;;" sourceLinked="0"/><c:spPr>')
   if(i===2&&data.length>8)files[key]=files[key].replaceAll('sz="900"','sz="800"').replaceAll('sz="1000"','sz="800"')
   }
   files[key]=files[key].replaceAll('__DATA__',()=>{j++;return ref('cat','A',data.map(r=>r[0]))+ref('val','ABC'[j],data.map(r=>r[j]))})
-  zip.file('ppt/embeddings/data'+i+'.xlsx',await workbook([headings,...data]),{base64:true})
+  const averageCount=type<2?(weekly?highlight+1:data.length):0
+  if(averageCount)files[key]=addAverage(files[key],data,headings,averageCount)
+  if(type>=2&&!data.some(r=>r[1]||r[2])){
+   files[key]=files[key].replaceAll('<c:showVal val="1"/>','<c:showVal val="0"/>').replace(/(<c:valAx>.*?<c:orientation val="minMax"\/>)/,'$1<c:max val="5"/><c:min val="0"/>')
+  }
+  zip.file('ppt/embeddings/data'+i+'.xlsx',await workbook([headings,...data],averageCount),{base64:true})
  }
  slide(baseDeck['ppt/slides/slide1.xml'],baseDeck['ppt/slides/_rels/slide1.xml.rels'])
  slide(overview.replace('</p:spTree>',overlays+'</p:spTree>'),linksOverview)

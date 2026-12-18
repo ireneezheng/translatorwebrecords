@@ -48,6 +48,15 @@ function plot(){
  values.forEach((v,i)=>{if(i){let mid=x(i)-sx/2;path+=' C'+mid+' '+y(values[i-1])+' '+mid+' '+y(v)+' '+x(i)+' '+y(v)}
  if(i%Math.ceil((mode===1?24:34)/sx)===0)svg+=txt(x(i),h+23,data[i].label)})
  svg+='<path fill="url(#shade)" d="'+path+'V'+h+'H'+x0+'Z"/><path d="'+path+'" fill="none" stroke="'+color+'" stroke-width="3"/>'
+ if(metric<2){
+  const recorded=data.filter(g=>g.data.some(r=>r.type===metric))
+  if(recorded.length){
+   const average=recorded.reduce((s,g)=>s+sum(g.data,metric),0)/recorded.length
+   const value=average.toLocaleString('en-US',{maximumFractionDigits:1})
+   svg+='<path d="M'+x0+' '+y(average)+'H'+(w-15)+'" stroke="#D35418" stroke-width="2" stroke-dasharray="7 5"/>'
+   svg+='<text x="'+(w-15)+'" y="'+(y(average)-6)+'" stroke="white" stroke-width="4" paint-order="stroke" text-anchor="end" font-size="13" font-weight="600" fill="#B04412">Average '+value+' '+units[metric]+'</text>'
+  }
+ }
  values.forEach((v,i)=>{svg+='<circle cx="'+x(i)+'" cy="'+y(v)+'" r="'+(mode===1?2.6:4)+'" fill="white" stroke="'+color+'" stroke-width="2.5"/><rect data-i="'+i+'" x="'+(x(i)-sx/2)+'" width="'+sx+'" height="'+h+'" fill="transparent"/>'})
  box.innerHTML=svg+'</svg><div class=tip hidden></div>'
  let t=$('.tip');box.onpointermove=e=>{let i=e.target.dataset.i;t.hidden=i==null;if(i!=null){t.textContent=fmt(data[i].d)+' · '+num(values[i])+' '+units[metric];t.style.left=Math.min(w-94,Math.max(94,x(i)))+'px';t.style.top=y(values[i])+'px'}};box.onpointerleave=()=>t.hidden=true

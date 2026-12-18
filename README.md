@@ -7,3 +7,5 @@ Select Weekly, Monthly or Yearly and choose PowerPoint. Every deck starts with t
 Enter dates as DD-MM-YYYY. Stored dates use ISO format to preserve older backups.
 
 For selections up to seven days the Summary slide shows all four categories, compares earlier weeks and highlights the selected week. Later slots show zero. The first week includes a previous-week column. Detail tables use the selected dates only. The optional December 2026 sample grouping applies the supplied reporting cutoffs and sample approval counts if manual approval totals are missing.
+
+Weekly slides average the weeks shown through the highlighted week. Later placeholders are excluded. Other translation charts average periods with logged work. Document Approvals and Document Creation stay visible even when empty.
