@@ -12,9 +12,11 @@ function art(i){
 const iso=d=>d.toISOString().slice(0,10),today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}),day=s=>new Date(s+'T00:00:00Z'),shift=(d,n)=>iso(new Date(+day(d)+86400000*n)),fmt=(s,o)=>!s?'':!o?s.split('-').reverse().join('-'):new Date((s.length===7?s+'-01':s)+'T00:00:00Z').toLocaleDateString('en-GB',{timeZone:'UTC',...(s.length===7?{month:'short',year:'numeric'}:o)})
 let rows=[],view=0,mode=2,anchor=today(),metric=0,filter='',query='',statusFilter='',key='worklog-v1:'+location.pathname.replace(/index\.html$/,''),periodRows=[],groups=[]
 const sum=(a,i)=>a.reduce((n,r)=>n+(r.type===i?r.amount||0:0),0),totals=a=>names.slice(0,3).map((_,i)=>sum(a,i)),subset=(a,i)=>a.filter(r=>r.type===i),done=a=>a.filter(r=>r.status==='Done').length
+const sunday=d=>shift(d,-day(d).getUTCDay())
+const weekNumber=d=>Math.ceil(Number(sunday(d).slice(-2))/7)
 function period(){
- let y=+anchor.slice(0,4),m=+anchor.slice(5,7),first=[shift(anchor,-((day(anchor).getUTCDay()+6)%7)),anchor.slice(0,7)+'-01',y+'-01-01'][mode],last=[shift(first,6),iso(new Date(Date.UTC(y,m,0))),y+'-12-31'][mode]
- let label=[fmt(first)+' – '+fmt(last),fmt(anchor.slice(0,7)),y][mode]
+ let y=+anchor.slice(0,4),m=+anchor.slice(5,7),first=[sunday(anchor),anchor.slice(0,7)+'-01',y+'-01-01'][mode],last=[shift(first,6),iso(new Date(Date.UTC(y,m,0))),y+'-12-31'][mode]
+ let label=['W'+weekNumber(first)+' · '+fmt(first)+' – '+fmt(last),fmt(anchor.slice(0,7)),y][mode]
  periodRows=rows.concat(approvalRows()).filter(r=>r.date.length===7?mode>0&&r.date>=first.slice(0,7)&&r.date<=last.slice(0,7):r.date>=first&&r.date<=last).reverse().sort((a,b)=>b.date.localeCompare(a.date))
  groups=Array.from({length:[7,+last.slice(-2),12][mode]},(_,i)=>{
  let d=mode===2?y+'-'+String(i+1).padStart(2,'0'):shift(first,i)
@@ -75,7 +77,7 @@ function reportRows(){
 }
 function reports(){
  let averages=mode===2?'<p>Monthly averages across months with recorded work · '+[0,1].map(i=>{let g=groups.filter(x=>subset(x.data,i).length);return (g.length?num(Math.round(sum(periodRows,i)/g.length)):'—')+' '+units[i]}).join(' · ')+'</p>':'';let missing=periodRows.filter(r=>r.amount==null).length,partial=periodRows.filter(r=>r.date.length===7).length
- return '<article><div class="row between"><h2>'+['Daily','Daily','Monthly'][mode]+' breakdown</h2><button onclick="csv()">Export CSV</button></div><p>Approval counts are entered manually. A dash means no count was entered. Weeks run Monday to Sunday. Words count on the end date, or the start date if no end date is recorded. Both statuses count toward recorded words.</p>'+averages+'<p>'+(missing?missing+' translations without word counts contribute no words. ':'')+(partial?partial+' entries have only a month. They are excluded from weekly reports.':mode===0?'Month-only entries are excluded.':'')+'</p><div class=table><table>'+reportRows().map((r,i)=>'<tr>'+r.map(v=>i===0||i===groups.length+1?'<th>'+num(v)+'</th>':'<td>'+num(v)+'</td>').join('')+'</tr>').join('')+'</table></div></article>'
+ return '<article><div class="row between"><h2>'+['Daily','Daily','Monthly'][mode]+' breakdown</h2><button onclick="csv()">Export CSV</button></div><p>Approval counts are entered manually. A dash means no count was entered. Weeks run Sunday to Saturday. W1 starts on the first Sunday of the month. Words count on the end date, or the start date if no end date is recorded. Both statuses count toward recorded words.</p>'+averages+'<p>'+(missing?missing+' translations without word counts contribute no words. ':'')+(partial?partial+' entries have only a month. They are excluded from weekly reports.':mode===0?'Month-only entries are excluded.':'')+'</p><div class=table><table>'+reportRows().map((r,i)=>'<tr>'+r.map(v=>i===0||i===groups.length+1?'<th>'+num(v)+'</th>':'<td>'+num(v)+'</td>').join('')+'</tr>').join('')+'</table></div></article>'
 }
 function download(name,text,type){let a=document.createElement('a');a.href=URL.createObjectURL(text instanceof Blob?text:new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 function csv(){
