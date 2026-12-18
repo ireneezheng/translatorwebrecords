@@ -158,7 +158,6 @@ function pagesFor(list,monthly=false,others=''){
   let col=0
   const tableFrame=i===1?frame.replace(/<a:gridCol w="\d+"/g,()=>'<a:gridCol w="'+Math.round(colWidths[col++]*914400)+'"'):frame
   while(pos<a.length){
-   const begin=pos
    let body='',height=hh
    while(pos<a.length){
     if(body&&i===2&&a.length-pos===3&&height>4.45)break
@@ -167,7 +166,7 @@ function pagesFor(list,monthly=false,others=''){
     const capacity=monthly&&i===1?[4,47,12,12,12,9,12,12,40]:widths
     let lines=Math.max(...values.map((v,k)=>String(v).split('\n').reduce((n,t)=>n+Math.max(1,Math.ceil(t.replace(/[^\x00-\x7f]/g,'xx').length/capacity[k])),0)))
     let h=monthly?Math.min(4.8,lines*[.168,.125,.184,.19][i]+.022):Math.min(4.8,lines*[.195,.205,.2,.22][i]+.04)
-    if(y+height+h+(begin&&pos===a.length-1?.56:.28)>6.93)break
+    if(y+height+h+(pos===a.length-1 ? .28 : 0)>6.93)break
     let k=0
     let tr=row.replace(/<a:tr h="\d+"/,'<a:tr h="'+Math.round(h*914400)+'"').replaceAll('__VALUE__',()=>xml(values[k++]))
     if(i===1&&r.status==='Ongoing')tr=tr.replaceAll('C6EFCE','FFEB9C').replaceAll('006100','9C6500')
@@ -176,9 +175,7 @@ function pagesFor(list,monthly=false,others=''){
     body+=tr;height+=h;pos++
    }
    if(!body){flush();continue}
-   body+=totalRow(i,a.slice(begin,pos),begin||pos<a.length?'Subtotal':'Total')
-   height+=.28
-   if(begin&&pos===a.length){body+=totalRow(i,a,'Total');height+=.28}
+   if(pos===a.length){body+=totalRow(i,a,'Total');height+=.28}
    content+=tableFrame.replace(/<a:off x="(\d+)" y="\d+"/,'<a:off x="$1" y="'+Math.round(y*914400)+'"').replace(/<a:ext cx="(\d+)" cy="\d+"/,'<a:ext cx="$1" cy="'+Math.round(height*914400)+'"').replace('__ROWS__',()=>head+body)
    y+=height+.19
    if(pos<a.length)flush()
