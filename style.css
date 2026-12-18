@@ -10,3 +10,10 @@
 @media(max-width:640px){.cards{grid-template-columns:1fr}.card{padding:12px 16px}.card .art{width:80px}.card .number{font-size:25px}}
 .dateField{margin:15px 0;flex:1;min-width:0}.dateField label{margin:0 0 5px}.row>.dateField{margin:0}.dateBox{position:relative}.dateBox>input{width:100%;padding:10px 36px 10px 10px;font-variant-numeric:tabular-nums}.dateBox>input:user-invalid{border-color:#bf3030}.calendar{position:absolute;right:2px;top:2px;bottom:2px;width:34px;display:grid;place-items:center;color:#486184}.calendar svg{height:17px;width:17px}.calendar input{position:absolute;inset:0;opacity:0;width:100%;height:100%;padding:0;cursor:pointer}.calendar input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;cursor:pointer}.calendar:focus-within{outline:2px solid var(--blue);border-radius:6px}
 @media(max-width:410px){.row:has(>.dateField){flex-direction:column;align-items:stretch}}
+
+#formatPreview:not([hidden]){display:grid;grid-template-columns:auto 1fr;gap:6px 12px;background:#f1f5ff;color:#344769;border-radius:10px;padding:12px;margin:12px 0;font-size:12px;line-height:1.45}
+#formatPreview>:nth-child(even){text-align:right}
+#formatPreview strong{color:#214fbb}
+#exportForm [hidden]{display:none}
+#exportForm textarea{resize:vertical;max-width:100%}
+@media(max-width:450px){#formatPreview:not([hidden]){grid-template-columns:1fr;gap:3px}#formatPreview>:nth-child(even){text-align:left;margin-bottom:4px}}

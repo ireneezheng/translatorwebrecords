@@ -59,7 +59,17 @@ function weekBox(id,x,y,width,height){
  const u=n=>Math.round(n*914400)
  return '<p:sp><p:nvSpPr><p:cNvPr id="'+id+'" name="Period highlight '+id+'"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="'+u(x)+'" y="'+u(y)+'"/><a:ext cx="'+u(width)+'" cy="'+u(height)+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFE67B"><a:alpha val="24000"/></a:srgbClr></a:solidFill><a:ln w="16500"><a:solidFill><a:srgbClr val="E22C27"/></a:solidFill></a:ln></p:spPr></p:sp>'
 }
-function gather(match=false,range=selectedDates(),detail=false){
+function resolveReport([from,to],choice='auto'){
+ if(choice!=='auto')return choice
+ const days=1+(day(to)-day(from))/86400000
+ if(days<=7)return 'weekly'
+ if(days<=31)return 'monthly'
+ if(from.endsWith('-01-01')&&to===from.slice(0,4)+'-12-31')return 'yearly'
+ return null
+}
+function gather(match=false,range=selectedDates(),detail=false,choice='auto'){
+ const format=resolveReport(range,choice)
+ if(!format)throw Error('Choose a report format for this date range.')
  const [from,to]=range
  const all=reportingRows().filter(r=>!match||r.date!=='2026-11-30').map(r=>{
   let bucket=r.date
@@ -71,43 +81,45 @@ function gather(match=false,range=selectedDates(),detail=false){
  let list=all.filter(within)
  if(detail)list=visible(list)
  const excluded=all.filter(r=>r.bucket.length===7&&r.bucket>=from.slice(0,7)&&r.bucket<=to.slice(0,7)&&!fullMonth(r.bucket)).length
- if(from.endsWith('-01')&&to===monthEnd(from)){
-  const year=from.slice(0,4)
-  const history=all.filter(r=>r.bucket.startsWith(year+'-')&&r.bucket<=to)
-  const data=detail?visible(history):history
-  const last=Number(from.slice(5,7)),first=Math.min(last,...data.map(r=>Number(r.bucket.slice(5,7))))
-  const buckets=Array.from({length:last-first+1},(_,j)=>{
-   const month=year+'-'+String(first+j).padStart(2,'0')
-   return [fmt(month+'-01',{month:'short'}),data.filter(r=>r.bucket.startsWith(month))]
-  })
-  return {list,excluded,buckets,step:'month',monthly:true}
- }
- const days=1+(day(to)-day(from))/86400000
- if(days<=7&&(sunday(from)===sunday(to)||match))return {list,excluded,step:'week',...compareWeeks(all,list,match?shift(from,6):from,to,detail)}
- const months=12*(+to.slice(0,4)- +from.slice(0,4))+(+to.slice(5,7)- +from.slice(5,7))+1
- const step=days<=42?'week':months<=12?'month':'year'
- const buckets=[]
- let start=from
- while(start<=to){
-  let end=start,label=shortDate(start)
-  if(step==='week'){
-   const d=sunday(start)
-   end=shift(d,6)
-   label=(d.slice(0,7)===from.slice(0,7)?'':fmt(d,{month:'short'})+' ')+'W'+weekNumber(d)
-  }else if(step==='month'){
-   end=monthEnd(start)
-   label=fmt(start,{month:'short',year:from.slice(0,4)===to.slice(0,4)?undefined:'2-digit'})
-  }else if(step==='year'){
-   label=start.slice(0,4);end=label+'-12-31'
+ const monthly=format==='monthly'
+ if(format==='weekly'){
+  if(sunday(from)===sunday(to)||match)return {list,excluded,step:'week',...compareWeeks(all,list,match?shift(from,6):from,to,detail)}
+  // A manual date range can cover several Sunday–Saturday weeks.
+  const buckets=[]
+  const last=sunday(to),first=sunday(from)
+  const split=first.slice(0,7)!==last.slice(0,7)
+  const base=(day(last)-day(first))/86400000>63?last:first
+  const start=shift(base,-7*(weekNumber(base)-1))
+  for(let d=start;d<=last;d=shift(d,7)){
+   const end=shift(d,6)
+   let items=(d<first?all:list).filter(r=>r.bucket>=d&&r.bucket<=end)
+   if(d<first&&detail)items=visible(items)
+   buckets.push([(split?fmt(d,{month:'short',year:first.slice(0,4)!==last.slice(0,4)?'2-digit':undefined})+' ':'')+'W'+weekNumber(d),items])
   }
-  if(end>to)end=to
-  const data=list.filter(r=>r.bucket.length===7?step!=='week'&&r.bucket>=start.slice(0,7)&&r.bucket<=end.slice(0,7):r.bucket>=start&&r.bucket<=end)
-  buckets.push([label,data,countsBetween(start,end)])
-  if(end===to)break
+  const highlight=buckets.length-1
+  for(let d=shift(last,7);d.slice(0,7)===last.slice(0,7);d=shift(d,7))buckets.push([(split?fmt(d,{month:'short'})+' ':'')+'W'+weekNumber(d),[]])
+  if(list.some(r=>r.bucket.length===7))buckets.push(['Month only',list.filter(r=>r.bucket.length===7)])
+  return {list,excluded,buckets,step:'week',week:weekNumber(last),highlight}
+ }
+ let data=list,start=from.slice(0,7)+'-01'
+ if(monthly){
+  // Add complete earlier months for comparison, keeping partial months within the cutoff.
+  let previous=all.filter(r=>r.bucket.slice(0,4)===from.slice(0,4)&&r.bucket.slice(0,7)<from.slice(0,7))
+  if(detail)previous=visible(previous)
+  data=previous.concat(list)
+  for(const r of previous)if(r.bucket.slice(0,7)<start.slice(0,7))start=r.bucket.slice(0,7)+'-01'
+ }
+ const buckets=[],crossYear=start.slice(0,4)!==to.slice(0,4)
+ const step=!monthly&&Number(to.slice(0,4))-Number(from.slice(0,4))>=2?'year':'month'
+ while(start<=to){
+  const prefix=start.slice(0,step==='year'?4:7)
+  const label=step==='year'?prefix:fmt(start,{month:'short',year:crossYear?'2-digit':undefined})
+  buckets.push([label,data.filter(r=>r.bucket.startsWith(prefix))])
+  const end=step==='year'?prefix+'-12-31':monthEnd(start)
+  if(end>=to)break
   start=shift(end,1)
  }
- if(step==='week'&&list.some(r=>r.bucket.length===7))buckets.push(['Month only',list.filter(r=>r.bucket.length===7)])
- return {list,buckets,excluded,step}
+ return {list,buckets,excluded,step,monthly}
 }
 const shortDate=d=>d?d.split('-').reverse().join('-'):'–'
 const categoryTitles=['Live Translation','Document Translation','Document Creation','Document Approvals']
@@ -187,8 +199,8 @@ function pagesFor(list,monthly=false,others=''){
  }
  return pages
 }
-async function exportSlides(match,detail,include,range=selectedDates(),notes='',others=''){
- const {list,buckets,highlight,week,monthly}=gather(match,range,detail)
+async function exportSlides(match,detail,include,range=selectedDates(),notes='',others='',choice='auto'){
+ const {list,buckets,highlight,week,monthly}=gather(match,range,detail,choice)
  const zip=new DeckZip(),files={...baseDeck},pages=include?pagesFor(list,monthly,others):[]
 
  const pres='ppt/presentation.xml',pr='ppt/_rels/presentation.xml.rels',ct='[Content_Types].xml'
@@ -299,6 +311,8 @@ $('#ppt').onclick=()=>{
  field('Start date','from',initial[0],'date','required min="1000-01-01" max="9999-12-31"')+
  field('End date','to',initial[1],'date','required min="1000-01-01" max="9999-12-31"')+
  '</div><button type=button class=link id=resetDates>Reset to selected '+['week','month','year'][mode]+'</button>'+
+ '<label>Report format<select id=reportFormat><option value=auto>Auto Detect</option><option value=weekly>Weekly Report</option><option value=monthly>Monthly Report</option><option value=yearly>Yearly Report</option></select></label>'+
+ '<div id=formatPreview aria-live=polite hidden></div>'+
  '<label>Slides<select id=scope><option value=all>Cover, summary and separate tables</option><option value=summary>Cover and summary</option>'+
  (view===1?'<option value=filtered>Cover, summary and filtered tables</option>':'')+'</select></label>'+
  '<label id=sampleOption hidden>Reporting dates<select id=grouping><option value=dates>Use work log dates</option><option value=sample>Match December sample grouping and approval chart</option></select></label>'+
@@ -307,13 +321,23 @@ $('#ppt').onclick=()=>{
  const form=$('#exportForm'),{from,to}=form.elements,b=$('#generate'),hint=$('#preview')
  function update(){
   b.disabled=true
+  const preview=$('#formatPreview')
+  preview.hidden=true
   const range=[parseWorkDate(from.value),parseWorkDate(to.value)],detail=$('#scope').value==='filtered',include=$('#scope').value!=='summary'
-  const sample=!detail&&['2026-11-30','2026-12-07'].includes(range[0])&&range[1]===shift(range[0],6)&&rows.some(r=>r.id==='1-183')
-  $('#sampleOption').hidden=!sample
   if(!range[0]||!range[1]){hint.textContent='Enter both dates as DD-MM-YYYY.';return}
   if(range[1]<range[0]){hint.textContent='The end date must be on or after the start date.';return}
+  const choice=resolveReport(range,$('#reportFormat').value)
+  if(!choice){$('#monthlyFields').hidden=$('#sampleOption').hidden=true;hint.textContent='Choose Weekly, Monthly or Yearly for this custom range.';return}
+  const sample=choice==='weekly'&&!detail&&['2026-11-30','2026-12-07'].includes(range[0])&&range[1]===shift(range[0],6)&&rows.some(r=>r.id==='1-183')
+  $('#sampleOption').hidden=!sample
   const match=sample&&$('#grouping').value==='sample'
-  const {list,excluded,step,week,buckets,monthly}=gather(match,range,detail)
+  const {list,excluded,step,week,buckets,monthly}=gather(match,range,detail,choice)
+  const comparison=buckets.filter(([label])=>label!=='Month only')
+  const labels=comparison.map(([label])=>label)
+  const label=choice[0].toUpperCase()+choice.slice(1)+' Report'
+  const span=labels[0]+(labels.length>1?' – '+labels.at(-1):'')
+  preview.innerHTML='<strong>'+label+'</strong><span>'+range.map(shortDate).join(' – ')+'</span><span>Chart comparison</span><b>'+html(span)+'</b><span>Template</span><b>'+(monthly?'13':'4')+'. Support &amp; Administration</b>'
+  preview.hidden=false
   $('#monthlyFields').hidden=!monthly
   $('#otherLabel').hidden=!include
   const notes=monthly?$('#monthlyNotes').value.trim():'',others=monthly&&include?$('#monthlyOthers').value.trim():''
@@ -321,9 +345,9 @@ $('#ppt').onclick=()=>{
   if(!list.length&&!others&&!(week&&buckets.some(b=>b[1].length))){hint.textContent='No matching entries for these dates.'+warning;return}
   const count=(include?pagesFor(list,monthly,others).length:0)+2
   const items=categoryOrder.filter(i=>subset(list,i).length).map(i=>{const a=subset(list,i);return i===2?num(a.length)+' documents ('+done(a)+' done, '+(a.length-done(a))+' ongoing)':num(sum(list,i))+' '+['min','words','','approvals'][i]})
-  hint.textContent=count+(count===1?' slide · ':' slides · ')+(items.join(' · ')||'No detail rows')+'. '+(match?'Uses the December sample cutoff and sample approval totals where no manual counts exist. ':'')+(monthly?'Monthly comparison through '+buckets.at(-1)[0]+'. Tables cover the selected month.':week?'W'+week+' is highlighted. Later weeks show zero.':'Charts grouped by '+step+'.')+warning
+  hint.textContent=count+(count===1?' slide · ':' slides · ')+(items.join(' · ')||'No detail rows')+'. '+(match?'Uses the December sample cutoff and sample approval totals where no manual counts exist. ':'')+(monthly?'Monthly comparison through '+buckets.at(-1)[0]+'. Tables cover the selected dates.':week?'W'+week+' is highlighted. Later weeks show zero.'+((day(range[1])-day(range[0]))/86400000>69?' Charts show the final reporting month. Tables cover all selected dates.':''):'Charts grouped by '+step+'.')+warning
   b.disabled=false
-  return {match,detail,include,range,notes,others}
+  return {match,detail,include,range,notes,others,choice}
  }
  form.oninput=update;form.onchange=update
  $('#resetDates').onclick=()=>{[from.value,to.value]=initial.map(d=>fmt(d));validateDate(from);validateDate(to);update()}
@@ -331,11 +355,11 @@ $('#ppt').onclick=()=>{
  form.onsubmit=async e=>{
   e.preventDefault()
   const config=update();if(!config)return
-  const {match,detail,include,range,notes,others}=config
+  const {match,detail,include,range,notes,others,choice}=config
   b.disabled=true;b.textContent='Preparing slides…'
   try{
-   const file=await exportSlides(match,detail,include,range,notes,others)
-   download('Support-and-Adm-'+(detail?'tables-':'')+range.map(shortDate).join('_to_')+'.pptx',file,file.type)
+   const file=await exportSlides(match,detail,include,range,notes,others,choice)
+   download('Support-and-Adm-'+choice+'-'+(detail?'tables-':'')+range.map(shortDate).join('_to_')+'.pptx',file,file.type)
    dialog.close()
   }catch(err){console.error(err);b.textContent='Export failed. Retry';b.disabled=false}
  }

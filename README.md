@@ -13,3 +13,5 @@ Weekly slides average the weeks shown through the highlighted week. Later placeh
 Three month-only Document Creation imports from the December template use reporting dates in December W1. Entering an exact date overrides the assignment.
 
 Full calendar months use the section 13 format. Summary charts compare months in the same year through the selected month. Details cover that month only. Notes and Others are optional fields for each export.
+
+Auto Detect uses Weekly for 1-7 days, Monthly for 8-31 days and Yearly for one full calendar year. Choose a format manually for other ranges. The selected dates always govern the tables. For long weekly exports, the charts focus on the last reporting month.
