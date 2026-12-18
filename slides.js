@@ -18,14 +18,14 @@ function ref(tag,col,values){
  return '<c:'+tag+'><c:'+type+'Ref><c:f>Report!$'+col+'$2:$'+col+'$'+(values.length+1)+'</c:f><c:'+type+'Cache>'+(tag==='val'?'<c:formatCode>#,##0</c:formatCode>':'')+'<c:ptCount val="'+values.length+'"/>'+values.map((v,i)=>v==null?'':'<c:pt idx="'+i+'"><c:v>'+xml(v)+'</c:v></c:pt>').join('')+'</c:'+type+'Cache></c:'+type+'Ref></c:'+tag+'>'
 }
 // Use the column chart axes so the average stays aligned when the chart is edited.
-function addAverage(chart,table,headings,count){
+function addAverage(chart,table,headings,count,monthly){
  if(!count)return chart
  const average=table.slice(0,count).reduce((sum,r)=>sum+r[1],0)/count
  const label='Average'
  // Place one value above the line where there is room between columns.
- const point=table.reduce((best,row,i)=>row[1]<=table[best][1]?i:best,0)
- const format='&quot;Avg &quot;#,##0'+(Number.isInteger(average)?'':'.0')
- const valueLabel='<c:dLbls><c:dLbl><c:idx val="'+point+'"/><c:numFmt formatCode="'+format+'" sourceLinked="0"/><c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="950" b="1"><a:solidFill><a:srgbClr val="B04412"/></a:solidFill></a:defRPr></a:pPr></a:p></c:txPr><c:dLblPos val="t"/><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbl><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>'
+ const point=table.reduce((best,row,i)=>monthly&&table.length>4&&(i===0||i===table.length-1)?best:row[1]<=table[best][1]?i:best,monthly&&table.length>4?1:0)
+ const format=(monthly&&table.length>7?'#,##0':'&quot;Avg &quot;#,##0')+(Number.isInteger(average)?'':'.0')
+ const valueLabel='<c:dLbls><c:dLbl><c:idx val="'+point+'"/><c:numFmt formatCode="'+format+'" sourceLinked="0"/><c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="'+(monthly?820:950)+'" b="1"><a:solidFill><a:srgbClr val="B04412"/></a:solidFill></a:defRPr></a:pPr></a:p></c:txPr><c:dLblPos val="t"/><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbl><c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>'
  const axes=chart.match(/<c:axId val="\d+"\/>/g).slice(0,2).join('')
  const marker=table.length===1?'<c:marker><c:symbol val="dash"/><c:size val="28"/><c:spPr><a:solidFill><a:srgbClr val="D35418"/></a:solidFill></c:spPr></c:marker>':'<c:marker><c:symbol val="none"/></c:marker>'
  const series='<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/><c:ser><c:idx val="1"/><c:order val="1"/><c:tx><c:v>'+xml(label)+'</c:v></c:tx><c:spPr><a:ln w="25400"><a:solidFill><a:srgbClr val="D35418"/></a:solidFill><a:prstDash val="dash"/></a:ln></c:spPr>'+marker+valueLabel+ref('cat','A',table.map(r=>r[0]))+ref('val','C',table.map(()=>average))+'<c:smooth val="0"/></c:ser><c:marker val="'+(table.length===1?1:0)+'"/><c:smooth val="0"/>'+axes+'</c:lineChart>'
@@ -71,6 +71,17 @@ function gather(match=false,range=selectedDates(),detail=false){
  let list=all.filter(within)
  if(detail)list=visible(list)
  const excluded=all.filter(r=>r.bucket.length===7&&r.bucket>=from.slice(0,7)&&r.bucket<=to.slice(0,7)&&!fullMonth(r.bucket)).length
+ if(from.endsWith('-01')&&to===monthEnd(from)){
+  const year=from.slice(0,4)
+  const history=all.filter(r=>r.bucket.startsWith(year+'-')&&r.bucket<=to)
+  const data=detail?visible(history):history
+  const last=Number(from.slice(5,7)),first=Math.min(last,...data.map(r=>Number(r.bucket.slice(5,7))))
+  const buckets=Array.from({length:last-first+1},(_,j)=>{
+   const month=year+'-'+String(first+j).padStart(2,'0')
+   return [fmt(month+'-01',{month:'short'}),data.filter(r=>r.bucket.startsWith(month))]
+  })
+  return {list,excluded,buckets,step:'month',monthly:true}
+ }
  const days=1+(day(to)-day(from))/86400000
  if(days<=7&&(sunday(from)===sunday(to)||match))return {list,excluded,step:'week',...compareWeeks(all,list,match?shift(from,6):from,to,detail)}
  const months=12*(+to.slice(0,4)- +from.slice(0,4))+(+to.slice(5,7)- +from.slice(5,7))+1
@@ -116,11 +127,17 @@ function totalRow(type,items,label){
   [text(label),...['approved','ongoing'].map(k=>text(num(items.reduce((n,r)=>n+r[k],0)))),value]
  return '<a:tr h="256032">'+parts.join('')+'</a:tr>'
 }
-function pagesFor(list){
+function monthlyText(id,title,value,x,y,w,h,size){
+ const units=n=>Math.round(n*914400)
+ const lines=[title,...value.split(/\n/).map(t=>t.trim()).filter(Boolean)]
+ const paras=lines.map((line,i)=>'<a:p><a:pPr><a:spcAft><a:spcPts val="450"/></a:spcAft></a:pPr><a:r><a:rPr lang="en-US" sz="'+size+'" b="'+(i?0:1)+'"><a:solidFill><a:srgbClr val="'+(i?'222222':'083C92')+'"/></a:solidFill><a:latin typeface="Arial"/></a:rPr><a:t>'+xml(line)+'</a:t></a:r></a:p>').join('')
+ return '<p:sp><p:nvSpPr><p:cNvPr id="'+id+'" name="'+title+'"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="'+units(x)+'" y="'+units(y)+'"/><a:ext cx="'+units(w)+'" cy="'+units(h)+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square"><a:normAutofit/></a:bodyPr><a:lstStyle/>'+paras+'</p:txBody></p:sp>'
+}
+function pagesFor(list,monthly=false,others=''){
  let pages=[],content='',y=1.15
- for(const i of categoryOrder){
+ for(const i of monthly?[0,1,2,3]:categoryOrder){
   const startPage=pages.length
-  const flush=()=>{if(content)pages.push({type:i,body:content,page:pages.length-startPage+1});content='';y=1.15}
+  const flush=()=>{if(content)pages.push({type:i,body:content,bottom:y,page:pages.length-startPage+1});content='';y=1.15}
   let a=subset(list,i)
   if(!a.length)continue
   const [frame,head,row,foot]=i===3?approvalTable:formats[i],hh=[.42,.39,.26,.29][i],widths=[[5,76,19,14,12],[4,33,11,11,11,8,12,11,27],[4,59,10,60],[20,20,20,20]][i]
@@ -135,13 +152,15 @@ function pagesFor(list){
     if(body&&i===2&&a.length-pos===3&&height>4.45)break
     let r=a[pos],age=r.end&&r.target?Math.round((day(r.end)-day(r.target))/86400000):'–'
     let values=i===3?[shortDate(r.date),num(r.approved),num(r.ongoing),num(r.amount)]:i===0?[pos+1,r.name,r.info||'–',shortDate(r.date),num(r.amount)]:i===1?[pos+1,r.name,shortDate(r.start),shortDate(r.target),shortDate(r.end),age,r.amount==null?'–':num(r.amount),r.status,r.info||'–']:[pos+1,r.name,r.status,r.info||'–']
-    let lines=Math.max(...values.map((v,k)=>String(v).split('\n').reduce((n,t)=>n+Math.max(1,Math.ceil(t.replace(/[^\x00-\x7f]/g,'xx').length/widths[k])),0)))
-    let h=Math.min(4.8,lines*[.195,.205,.2,.22][i]+.04)
+    const capacity=monthly&&i===1?[4,47,12,12,12,9,12,12,40]:widths
+    let lines=Math.max(...values.map((v,k)=>String(v).split('\n').reduce((n,t)=>n+Math.max(1,Math.ceil(t.replace(/[^\x00-\x7f]/g,'xx').length/capacity[k])),0)))
+    let h=monthly?Math.min(4.8,lines*[.168,.125,.184,.19][i]+.022):Math.min(4.8,lines*[.195,.205,.2,.22][i]+.04)
     if(y+height+h+(begin&&pos===a.length-1?.56:.28)>6.93)break
     let k=0
     let tr=row.replace(/<a:tr h="\d+"/,'<a:tr h="'+Math.round(h*914400)+'"').replaceAll('__VALUE__',()=>xml(values[k++]))
     if(i===1&&r.status==='Ongoing')tr=tr.replaceAll('C6EFCE','FFEB9C').replaceAll('006100','9C6500')
     if(i===2&&r.status==='Done')tr=tr.replaceAll('FFEB9C','C6EFCE').replaceAll('9C6500','006100')
+    if(monthly)tr=tr.replace(/sz="\d+"/g,'sz="'+[920,760,960,960][i]+'"')
     body+=tr;height+=h;pos++
    }
    if(!body){flush();continue}
@@ -155,11 +174,22 @@ function pagesFor(list){
   flush()
   for(const page of pages.slice(startPage))page.total=pages.length-startPage
  }
+ if(monthly&&others){
+  let page=pages.filter(p=>p.type===2).pop()
+  if(!page||page.bottom>5.05){
+   const prev=pages.filter(p=>p.type===2)
+   page={type:2,body:'',bottom:1.23,page:prev.length+1,total:prev.length+1}
+   prev.forEach(p=>p.total=page.total)
+   const ix=pages.findIndex(p=>p.type===3)
+   pages.splice(ix<0?pages.length:ix,0,page)
+  }
+  page.body+=monthlyText(786,'Others',others,.39,page.bottom,12.5,6.96-page.bottom,1300)
+ }
  return pages
 }
-async function exportSlides(match,detail,include,range=selectedDates()){
- const {list,buckets,highlight,week}=gather(match,range,detail)
- const zip=new DeckZip(),files={...baseDeck},pages=include?pagesFor(list):[]
+async function exportSlides(match,detail,include,range=selectedDates(),notes='',others=''){
+ const {list,buckets,highlight,week,monthly}=gather(match,range,detail)
+ const zip=new DeckZip(),files={...baseDeck},pages=include?pagesFor(list,monthly,others):[]
 
  const pres='ppt/presentation.xml',pr='ppt/_rels/presentation.xml.rels',ct='[Content_Types].xml'
  let ids='',links='',types='',count=0
@@ -172,12 +202,16 @@ async function exportSlides(match,detail,include,range=selectedDates()){
   types+='<Override PartName="/ppt/slides/slide'+n+'.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>'
  }
  for(let n of Object.keys(files))if(n.startsWith('ppt/slides/'))delete files[n]
- const weekly=highlight!==undefined,active=weekly?categoryOrder:categoryOrder.filter(i=>i>=2||subset(list,i).length)
+ const weekly=highlight!==undefined,active=weekly||monthly?categoryOrder:categoryOrder.filter(i=>i>=2||subset(list,i).length)
  let overlays=''
  const boxes=new Map()
  const chartNum=type=>categoryOrder.indexOf(type)+1
  let overview=baseDeck['ppt/slides/slide2.xml']
  let linksOverview=baseDeck['ppt/slides/_rels/slide2.xml.rels']
+ if(monthly){
+  overview=overview.replace('4.1. SUMMARY','13.1. SUMMARY')
+  if(notes)overlays+=monthlyText(801,'Notes',notes,11.54,1.2,1.73,5.69,1010)
+ }
  const emu=v=>Math.round(v*914400)
  overview=overview.replace(/<p:graphicFrame>.*?<\/p:graphicFrame>/gs,frame=>{
   const type=categoryOrder[Number(frame.match(/r:id="rId(\d+)"/)[1])-4]
@@ -185,8 +219,8 @@ async function exportSlides(match,detail,include,range=selectedDates()){
   if(index<0)return ''
   const stacked=active.length===2
   const full=active.length===1||stacked||active.length===3&&index===2
-  const w=full?10.7:6.1,h=active.length===1?5.15:2.82
-  const x=full?(13.333-w)/2:index%2?6.85:.38
+  const w=monthly&&notes?5.61:full?10.7:6.1,h=active.length===1?5.15:2.82
+  const x=monthly&&notes ? .1+index%2*5.69:full?(13.333-w)/2:index%2?6.85:.38
   const y=active.length===1?1.34:1.08+(stacked?index:Math.floor(index/2))*2.96
   boxes.set(type,{x,y,w,h,index})
   return frame.replace(/<a:off [^>]*\/>/,'<a:off x="'+emu(x)+'" y="'+emu(y)+'"/>').replace(/<a:ext cx="[^>]*\/>/,'<a:ext cx="'+emu(w)+'" cy="'+emu(h)+'"/>')
@@ -204,7 +238,7 @@ async function exportSlides(match,detail,include,range=selectedDates()){
   const data=[]
   for(const [label,entries] of buckets){
    const items=subset(entries,type)
-   if(!weekly&&!items.length&&type!==3&&!(emptyCreation&&label!=='Month only'))continue
+   if(!weekly&&!monthly&&!items.length&&type!==3&&!(emptyCreation&&label!=='Month only'))continue
    if(!weekly&&label==='Month only'&&type!==2)continue
    const values=type===3?['approved','ongoing'].map(k=>items.reduce((s,r)=>s+r[k],0)):type===2?[done(items),items.length-done(items)]:[sum(items,type)]
    if(match&&weekly&&type===3&&!detail&&items.length===0&&['W1','W2'].includes(label)&&Number(label.slice(-1))<=week){
@@ -212,6 +246,7 @@ async function exportSlides(match,detail,include,range=selectedDates()){
    }
    data.push([label,...values])
   }
+  if(monthly)files[key]=files[key].replace(/sz="(900|1000)"/g,data.length>=9?'sz="730"':'sz="830"')
   let j=0
   const {x,y,w,h,index}=boxes.get(type)
   const column=w*.88/data.length
@@ -220,7 +255,7 @@ async function exportSlides(match,detail,include,range=selectedDates()){
   if(k>=0&&k<data.length)overlays+=weekBox(900+100*index+k,x+w*.105+k*column+column*.04,y+h*.25,column*.92,h*.72)
   const plot='<c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/><c:wMode val="factor"/><c:hMode val="factor"/><c:x val="0.105"/><c:y val="0.30"/><c:w val="0.88"/><c:h val="0.56"/></c:manualLayout></c:layout>'
   files[key]=files[key].replace('<c:layout/>',plot)
-  if(weekly){
+  if(weekly||monthly){
    files[key]=files[key].replace('<c:v>Done</c:v>','<c:v>Approved</c:v>')
    if(i===4)headings[1]='Approved'
   }else{
@@ -232,16 +267,17 @@ async function exportSlides(match,detail,include,range=selectedDates()){
   }
   files[key]=files[key].replaceAll('__DATA__',()=>{j++;return ref('cat','A',data.map(r=>r[0]))+ref('val','ABC'[j],data.map(r=>r[j]))})
   const averageCount=type<2?(weekly?highlight+1:data.length):0
-  if(averageCount)files[key]=addAverage(files[key],data,headings,averageCount)
+  if(averageCount)files[key]=addAverage(files[key],data,headings,averageCount,monthly)
   if(type>=2&&!data.some(r=>r[1]||r[2])){
    files[key]=files[key].replaceAll('<c:showVal val="1"/>','<c:showVal val="0"/>').replace(/(<c:valAx>.*?<c:orientation val="minMax"\/>)/,'$1<c:max val="5"/><c:min val="0"/>')
   }
   zip.file('ppt/embeddings/data'+i+'.xlsx',await workbook([headings,...data],averageCount),{base64:true})
  }
- slide(baseDeck['ppt/slides/slide1.xml'],baseDeck['ppt/slides/_rels/slide1.xml.rels'])
+ const cover=baseDeck['ppt/slides/slide1.xml']
+ slide(monthly?cover.replace('4. SUPPORT','13. SUPPORT'):cover,baseDeck['ppt/slides/_rels/slide1.xml.rels'])
  slide(overview.replace('</p:spTree>',overlays+'</p:spTree>'),linksOverview)
  for(const {body,type,page,total} of pages){
-  const title='4.'+(categoryOrder.filter(i=>subset(list,i).length).indexOf(type)+2)+'. '+categoryTitles[type]+' ('+page+' out of '+total+')'
+  const title=monthly?['13.2. Live Translation','13.3.'+page+' Document Translation','13.4. Document Creation & Others','13.5. Document Approvals'][type]+(total>1?' ('+page+' out of '+total+')':''):'4.'+(categoryOrder.filter(i=>subset(list,i).length).indexOf(type)+2)+'. '+categoryTitles[type]+' ('+page+' out of '+total+')'
   const layout=baseDeck['ppt/slides/slide3.xml'].replace(/<a:t>4\.2\. Live .*?<\/a:t>(?:<\/a:r><a:r>.*?<\/a:t>)*/s,()=>'<a:t>'+xml(title)+'</a:t>')
   slide(layout.replace('</p:spTree>',()=>body+'</p:spTree>'),baseDeck['ppt/slides/_rels/slide3.xml.rels'])
  }
@@ -266,6 +302,7 @@ $('#ppt').onclick=()=>{
  '<label>Slides<select id=scope><option value=all>Cover, summary and separate tables</option><option value=summary>Cover and summary</option>'+
  (view===1?'<option value=filtered>Cover, summary and filtered tables</option>':'')+'</select></label>'+
  '<label id=sampleOption hidden>Reporting dates<select id=grouping><option value=dates>Use work log dates</option><option value=sample>Match December sample grouping and approval chart</option></select></label>'+
+ '<div id=monthlyFields hidden><label>Summary notes (optional)<textarea id=monthlyNotes rows="3" maxlength="250" placeholder="Explain changes between months"></textarea></label><label id=otherLabel>Others (optional)<textarea id=monthlyOthers rows="3" maxlength="380" placeholder="Other work this month, one item per line"></textarea></label></div>'+
  '<p id=preview aria-live=polite></p><button class=primary id=generate>Download .pptx</button></form>')
  const form=$('#exportForm'),{from,to}=form.elements,b=$('#generate'),hint=$('#preview')
  function update(){
@@ -276,14 +313,17 @@ $('#ppt').onclick=()=>{
   if(!range[0]||!range[1]){hint.textContent='Enter both dates as DD-MM-YYYY.';return}
   if(range[1]<range[0]){hint.textContent='The end date must be on or after the start date.';return}
   const match=sample&&$('#grouping').value==='sample'
-  const {list,excluded,step,week,buckets}=gather(match,range,detail)
+  const {list,excluded,step,week,buckets,monthly}=gather(match,range,detail)
+  $('#monthlyFields').hidden=!monthly
+  $('#otherLabel').hidden=!include
+  const notes=monthly?$('#monthlyNotes').value.trim():'',others=monthly&&include?$('#monthlyOthers').value.trim():''
   const warning=(excluded?' Entries with only a month are included only for full months.':'')+(list.some(r=>r.reportIndex!=null)?' Document Creation uses December reporting dates for month-only imports.':'')
-  if(!list.length&&!(week&&buckets.some(b=>b[1].length))){hint.textContent='No matching entries for these dates.'+warning;return}
-  const count=(include?pagesFor(list).length:0)+2
+  if(!list.length&&!others&&!(week&&buckets.some(b=>b[1].length))){hint.textContent='No matching entries for these dates.'+warning;return}
+  const count=(include?pagesFor(list,monthly,others).length:0)+2
   const items=categoryOrder.filter(i=>subset(list,i).length).map(i=>{const a=subset(list,i);return i===2?num(a.length)+' documents ('+done(a)+' done, '+(a.length-done(a))+' ongoing)':num(sum(list,i))+' '+['min','words','','approvals'][i]})
-  hint.textContent=count+(count===1?' slide · ':' slides · ')+(items.join(' · ')||'No detail rows')+'. '+(match?'Uses the December sample cutoff and sample approval totals where no manual counts exist. ':'')+(week?'W'+week+' is highlighted. Later weeks show zero.':'Charts grouped by '+step+'.')+warning
+  hint.textContent=count+(count===1?' slide · ':' slides · ')+(items.join(' · ')||'No detail rows')+'. '+(match?'Uses the December sample cutoff and sample approval totals where no manual counts exist. ':'')+(monthly?'Monthly comparison through '+buckets.at(-1)[0]+'. Tables cover the selected month.':week?'W'+week+' is highlighted. Later weeks show zero.':'Charts grouped by '+step+'.')+warning
   b.disabled=false
-  return {match,detail,include,range}
+  return {match,detail,include,range,notes,others}
  }
  form.oninput=update;form.onchange=update
  $('#resetDates').onclick=()=>{[from.value,to.value]=initial.map(d=>fmt(d));validateDate(from);validateDate(to);update()}
@@ -291,10 +331,10 @@ $('#ppt').onclick=()=>{
  form.onsubmit=async e=>{
   e.preventDefault()
   const config=update();if(!config)return
-  const {match,detail,include,range}=config
+  const {match,detail,include,range,notes,others}=config
   b.disabled=true;b.textContent='Preparing slides…'
   try{
-   const file=await exportSlides(match,detail,include,range)
+   const file=await exportSlides(match,detail,include,range,notes,others)
    download('Support-and-Adm-'+(detail?'tables-':'')+range.map(shortDate).join('_to_')+'.pptx',file,file.type)
    dialog.close()
   }catch(err){console.error(err);b.textContent='Export failed. Retry';b.disabled=false}

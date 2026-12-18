@@ -11,3 +11,5 @@ For selections within one Sunday-to-Saturday week the Summary slide shows all fo
 Weekly slides average the weeks shown through the highlighted week. Later placeholders are excluded. Other translation charts average periods with logged work. Document Approvals and Document Creation stay visible even when empty.
 
 Three month-only Document Creation imports from the December template use reporting dates in December W1. Entering an exact date overrides the assignment.
+
+Full calendar months use the section 13 format. Summary charts compare months in the same year through the selected month. Details cover that month only. Notes and Others are optional fields for each export.
