@@ -6,6 +6,8 @@ Use Data to save a backup from the original site and restore it in your new brow
 Select Weekly, Monthly or Yearly and choose PowerPoint. Every deck starts with the original cover followed by a summary with editable charts. Detailed tables are separated by category. The inclusive date range filters the data without printing a range header. Dates use DD-MM-YYYY. Month-only entries are counted for full months only.
 Enter dates as DD-MM-YYYY. Stored dates use ISO format to preserve older backups.
 
-For selections up to seven days the Summary slide shows all four categories, compares earlier weeks and highlights the selected week. Later slots show zero. The first week includes a previous-week column. Detail tables use the selected dates only. The optional December 2026 sample grouping applies the supplied reporting cutoffs and sample approval counts if manual approval totals are missing.
+For selections within one Sunday-to-Saturday week the Summary slide shows all four categories, compares earlier weeks and highlights the selected week. Later slots show zero. W1 starts on the first Sunday. W5 appears only for months with five Sundays. The starting Sunday determines the month even across New Year. Calendar reports retain their selected dates. Detail tables use the selected dates only. The optional December 2026 sample grouping applies the supplied reporting cutoffs and sample approval counts if manual approval totals are missing.
 
 Weekly slides average the weeks shown through the highlighted week. Later placeholders are excluded. Other translation charts average periods with logged work. Document Approvals and Document Creation stay visible even when empty.
+
+Three month-only Document Creation imports from the December template use reporting dates in December W1. Entering an exact date overrides the assignment.

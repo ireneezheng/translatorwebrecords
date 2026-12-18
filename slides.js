@@ -42,22 +42,18 @@ function selectedDates(){
 }
 // A short export compares weeks, but the detail tables retain the exact selection.
 function compareWeeks(all,list,from,to,detail){
- const start=shift(from,-((day(from).getUTCDay()+6)%7))
- const weekStart=shift(from,6)===to?from:start
- const middle=shift(weekStart,3)
- const first=middle.slice(0,7)+'-01'
- const offset=(day(first).getUTCDay()-day(weekStart).getUTCDay()+7)%7
- const monthStart=shift(first,-offset)
- const current=Math.round((day(weekStart)-day(monthStart))/604800000)
- const slots=Math.max(5,Math.ceil((offset+Number(monthEnd(first).slice(-2)))/7))
+ const start=sunday(from)
+ const current=weekNumber(start)-1
+ const first=shift(start,-7*current)
  const buckets=[]
- for(let index=current===0?-1:0;index<slots;index++){
-  const d=shift(monthStart,index*7),end=shift(d,6)
+ for(let index=0;index<5;index++){
+  const d=shift(first,index*7),end=shift(d,6)
+  if(d.slice(0,7)!==first.slice(0,7))break
   let items=index<current?all.filter(r=>r.bucket.length===10&&r.bucket>=d&&r.bucket<=end):index===current?list:[]
   if(detail&&index<current)items=visible(items)
-  buckets.push([index<0?'Previous week':'Week '+(index+1),items])
+  buckets.push(['W'+(index+1),items])
  }
- return {buckets,highlight:current===0?1:current,week:current+1}
+ return {buckets,highlight:current,week:current+1}
 }
 function weekBox(id,x,y,width,height){
  const u=n=>Math.round(n*914400)
@@ -65,11 +61,9 @@ function weekBox(id,x,y,width,height){
 }
 function gather(match=false,range=selectedDates(),detail=false){
  const [from,to]=range
- const all=rows.concat(approvalRows()).filter(r=>!match||r.date!=='2026-11-30').map(r=>{
+ const all=reportingRows().filter(r=>!match||r.date!=='2026-11-30').map(r=>{
   let bucket=r.date
   if(match&&r.id==='1-183'&&bucket==='2026-12-09')bucket='2026-12-06'
-  if(match&&r.id==='3-89'&&bucket==='2026-11')bucket='2026-12-06'
-  if(match&&['3-90','3-91'].includes(r.id)&&bucket==='2026-11')bucket='2026-12-07'
   return {...r,bucket}
  })
  const fullMonth=d=>from<=d+'-01'&&to>=monthEnd(d)
@@ -78,16 +72,17 @@ function gather(match=false,range=selectedDates(),detail=false){
  if(detail)list=visible(list)
  const excluded=all.filter(r=>r.bucket.length===7&&r.bucket>=from.slice(0,7)&&r.bucket<=to.slice(0,7)&&!fullMonth(r.bucket)).length
  const days=1+(day(to)-day(from))/86400000
- if(days<=7)return {list,excluded,step:'week',...compareWeeks(all,list,from,to,detail)}
+ if(days<=7&&(sunday(from)===sunday(to)||match))return {list,excluded,step:'week',...compareWeeks(all,list,match?shift(from,6):from,to,detail)}
  const months=12*(+to.slice(0,4)- +from.slice(0,4))+(+to.slice(5,7)- +from.slice(5,7))+1
- const step=days<=7?'day':days<=42?'week':months<=12?'month':'year'
+ const step=days<=42?'week':months<=12?'month':'year'
  const buckets=[]
  let start=from
  while(start<=to){
   let end=start,label=shortDate(start)
   if(step==='week'){
-   end=shift(start,6-(day(start).getUTCDay()+6)%7)
-   if(from.endsWith('-01')&&to===monthEnd(from))label='Week '+(buckets.length+1)
+   const d=sunday(start)
+   end=shift(d,6)
+   label=(d.slice(0,7)===from.slice(0,7)?'':fmt(d,{month:'short'})+' ')+'W'+weekNumber(d)
   }else if(step==='month'){
    end=monthEnd(start)
    label=fmt(start,{month:'short',year:from.slice(0,4)===to.slice(0,4)?undefined:'2-digit'})
@@ -201,8 +196,8 @@ async function exportSlides(match,detail,include,range=selectedDates()){
    if(!weekly&&!items.length&&type!==3&&!(emptyCreation&&label!=='Month only'))continue
    if(!weekly&&label==='Month only'&&type!==2)continue
    const values=type===3?['approved','ongoing'].map(k=>items.reduce((s,r)=>s+r[k],0)):type===2?[done(items),items.length-done(items)]:[sum(items,type)]
-   if(match&&weekly&&type===3&&!detail&&items.length===0&&['Week 1','Week 2'].includes(label)&&Number(label.slice(-1))<=week){
-    values[0]=label==='Week 1'?2:5
+   if(match&&weekly&&type===3&&!detail&&items.length===0&&['W1','W2'].includes(label)&&Number(label.slice(-1))<=week){
+    values[0]=label==='W1'?2:5
    }
    data.push([label,...values])
   }
@@ -247,7 +242,7 @@ async function exportSlides(match,detail,include,range=selectedDates()){
 $('#ppt').onclick=()=>{
  const initial=selectedDates()
  modal('Export to PowerPoint',
- '<p>Choose the dates for the tables. For up to seven days, the summary compares the selected week with earlier weeks.</p><form id="exportForm"><div class="row">'+
+ '<p>Choose the dates for the tables. Weeks run Sunday to Saturday. W1 starts on the first Sunday of each month. A week crossing into the next month stays with its starting Sunday.</p><form id="exportForm"><div class="row">'+
  field('Start date','from',initial[0],'date','required min="1000-01-01" max="9999-12-31"')+
  field('End date','to',initial[1],'date','required min="1000-01-01" max="9999-12-31"')+
  '</div><button type=button class=link id=resetDates>Reset to selected '+['week','month','year'][mode]+'</button>'+
@@ -265,11 +260,11 @@ $('#ppt').onclick=()=>{
   if(range[1]<range[0]){hint.textContent='The end date must be on or after the start date.';return}
   const match=sample&&$('#grouping').value==='sample'
   const {list,excluded,step,week,buckets}=gather(match,range,detail)
-  const warning=excluded?' Entries with only a month are included only for full months.':''
+  const warning=(excluded?' Entries with only a month are included only for full months.':'')+(list.some(r=>r.reportIndex!=null)?' Document Creation uses December reporting dates for month-only imports.':'')
   if(!list.length&&!(week&&buckets.some(b=>b[1].length))){hint.textContent='No matching entries for these dates.'+warning;return}
   const count=(include?pagesFor(list).length:0)+2
   const items=categoryOrder.filter(i=>subset(list,i).length).map(i=>num(sum(list,i))+' '+['min','words','created documents','approvals'][i])
-  hint.textContent=count+(count===1?' slide · ':' slides · ')+(items.join(' · ')||'No detail rows')+'. '+(match?'Uses the December sample cutoff and sample approval totals where no manual counts exist. ':'')+(week?'Week '+week+' is highlighted. Later weeks show zero.':'Charts grouped by '+step+'.')+warning
+  hint.textContent=count+(count===1?' slide · ':' slides · ')+(items.join(' · ')||'No detail rows')+'. '+(match?'Uses the December sample cutoff and sample approval totals where no manual counts exist. ':'')+(week?'W'+week+' is highlighted. Later weeks show zero.':'Charts grouped by '+step+'.')+warning
   b.disabled=false
   return {match,detail,include,range}
  }
