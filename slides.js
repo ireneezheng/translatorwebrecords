@@ -55,9 +55,9 @@ function compareWeeks(all,list,from,to,detail){
  }
  return {buckets,highlight:current,week:current+1}
 }
-function weekBox(id,x,y,width,height){
+function weekBox(id,x,y,width,height,selected){
  const u=n=>Math.round(n*914400)
- return '<p:sp><p:nvSpPr><p:cNvPr id="'+id+'" name="Selected week highlight"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="'+u(x)+'" y="'+u(y)+'"/><a:ext cx="'+u(width)+'" cy="'+u(height)+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFE67B"><a:alpha val="17000"/></a:srgbClr></a:solidFill><a:ln w="9525"><a:solidFill><a:srgbClr val="E22C27"/></a:solidFill></a:ln></p:spPr></p:sp>'
+ return '<p:sp><p:nvSpPr><p:cNvPr id="'+id+'" name="Period highlight '+id+'"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="'+u(x)+'" y="'+u(y)+'"/><a:ext cx="'+u(width)+'" cy="'+u(height)+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFE67B"><a:alpha val="'+(selected?24000:9500)+'"/></a:srgbClr></a:solidFill><a:ln w="'+(selected?16500:7500)+'"><a:solidFill><a:srgbClr val="'+(selected?'E22C27':'E1B04A')+'"/></a:solidFill></a:ln></p:spPr></p:sp>'
 }
 function gather(match=false,range=selectedDates(),detail=false){
  const [from,to]=range
@@ -106,6 +106,16 @@ const approvalTable=[
  formats[2][1].replace('>No<','>Date<').replace('>Document Name<','>Approved<').replace('>Status<','>Ongoing<').replace('>Progress<','>Total approvals<'),
  formats[2][2].replaceAll('FFEB9C','FFFFFF').replaceAll('9C6500','000000'),''
 ]
+function totalRow(type,items,label){
+ const cells=formats[0][3].match(/<a:tc>.*?<\/a:tc>/g)
+ const blank=cells[0], text=v=>cells[3].replace('>Total<','>'+xml(v)+'<').replace(/sz="\d+"/g,'sz="1000"')
+ const value=cells[4].replace('__SUM__',num(sum(items,type))).replace(/sz="\d+"/g,'sz="1000"')
+ const parts=type===0?[blank,blank,cells[2],text(label),value]:
+  type===1?[blank,blank,blank,blank,cells[2],text(label),value,blank,blank]:
+  type===2?[blank,text(done(items)+' done · '+(items.length-done(items))+' ongoing'),text(label),value]:
+  [text(label),...['approved','ongoing'].map(k=>text(num(items.reduce((n,r)=>n+r[k],0)))),value]
+ return '<a:tr h="256032">'+parts.join('')+'</a:tr>'
+}
 function pagesFor(list){
  let pages=[],content='',y=1.15
  for(const i of categoryOrder){
@@ -119,6 +129,7 @@ function pagesFor(list){
   let col=0
   const tableFrame=i===1?frame.replace(/<a:gridCol w="\d+"/g,()=>'<a:gridCol w="'+Math.round(colWidths[col++]*914400)+'"'):frame
   while(pos<a.length){
+   const begin=pos
    let body='',height=hh
    while(pos<a.length){
     if(body&&i===2&&a.length-pos===3&&height>4.45)break
@@ -126,7 +137,7 @@ function pagesFor(list){
     let values=i===3?[shortDate(r.date),num(r.approved),num(r.ongoing),num(r.amount)]:i===0?[pos+1,r.name,r.info||'–',shortDate(r.date),num(r.amount)]:i===1?[pos+1,r.name,shortDate(r.start),shortDate(r.target),shortDate(r.end),age,r.amount==null?'–':num(r.amount),r.status,r.info||'–']:[pos+1,r.name,r.status,r.info||'–']
     let lines=Math.max(...values.map((v,k)=>String(v).split('\n').reduce((n,t)=>n+Math.max(1,Math.ceil(t.replace(/[^\x00-\x7f]/g,'xx').length/widths[k])),0)))
     let h=Math.min(4.8,lines*[.195,.205,.2,.22][i]+.04)
-    if(y+height+h+(i===0?.25:i>=2&&pos===a.length-1?.32:0)>6.93)break
+    if(y+height+h+(begin&&pos===a.length-1?.56:.28)>6.93)break
     let k=0
     let tr=row.replace(/<a:tr h="\d+"/,'<a:tr h="'+Math.round(h*914400)+'"').replaceAll('__VALUE__',()=>xml(values[k++]))
     if(i===1&&r.status==='Ongoing')tr=tr.replaceAll('C6EFCE','FFEB9C').replaceAll('006100','9C6500')
@@ -134,14 +145,9 @@ function pagesFor(list){
     body+=tr;height+=h;pos++
    }
    if(!body){flush();continue}
-   if(!i&&pos===a.length){body+=foot.replace('__SUM__',num(sum(a,0)));height+=.24}
-   if(i>=2&&pos===a.length){
-    const totals=i===2?['','Overall documents · '+num(a.length),num(done(a))+' done',num(a.length-done(a))+' ongoing']:
-     ['Overall',num(a.reduce((n,r)=>n+r.approved,0)),num(a.reduce((n,r)=>n+r.ongoing,0)),num(sum(a,3))]
-    let column=0
-    body+=row.replace(/<a:tr h="\d+"/,'<a:tr h="292608"').replaceAll('__VALUE__',()=>xml(totals[column++])).replaceAll('FFEB9C','E1EDFF').replaceAll('9C6500','083C92').replaceAll('FFFFFF','E1EDFF').replaceAll(' b="0"',' b="1"')
-    height+=.32
-   }
+   body+=totalRow(i,a.slice(begin,pos),begin||pos<a.length?'Subtotal':'Total')
+   height+=.28
+   if(begin&&pos===a.length){body+=totalRow(i,a,'Total');height+=.28}
    content+=tableFrame.replace(/<a:off x="(\d+)" y="\d+"/,'<a:off x="$1" y="'+Math.round(y*914400)+'"').replace(/<a:ext cx="(\d+)" cy="\d+"/,'<a:ext cx="$1" cy="'+Math.round(height*914400)+'"').replace('__ROWS__',()=>head+body)
    y+=height+.19
    if(pos<a.length)flush()
@@ -168,6 +174,7 @@ async function exportSlides(match,detail,include,range=selectedDates()){
  for(let n of Object.keys(files))if(n.startsWith('ppt/slides/'))delete files[n]
  const weekly=highlight!==undefined,active=weekly?categoryOrder:categoryOrder.filter(i=>i>=2||subset(list,i).length)
  let overlays=''
+ const boxes=new Map()
  const chartNum=type=>categoryOrder.indexOf(type)+1
  let overview=baseDeck['ppt/slides/slide2.xml']
  let linksOverview=baseDeck['ppt/slides/_rels/slide2.xml.rels']
@@ -181,10 +188,7 @@ async function exportSlides(match,detail,include,range=selectedDates()){
   const w=full?10.7:6.1,h=active.length===1?5.15:2.82
   const x=full?(13.333-w)/2:index%2?6.85:.38
   const y=active.length===1?1.34:1.08+(stacked?index:Math.floor(index/2))*2.96
-  if(weekly){
-   const column=w*.88/buckets.length
-   overlays+=weekBox(900+index,x+w*.105+highlight*column,y+h*.245,column,h*.74)
-  }
+  boxes.set(type,{x,y,w,h,index})
   return frame.replace(/<a:off [^>]*\/>/,'<a:off x="'+emu(x)+'" y="'+emu(y)+'"/>').replace(/<a:ext cx="[^>]*\/>/,'<a:ext cx="'+emu(w)+'" cy="'+emu(h)+'"/>')
  })
  for(const type of categoryOrder){
@@ -209,14 +213,22 @@ async function exportSlides(match,detail,include,range=selectedDates()){
    data.push([label,...values])
   }
   let j=0
+  const {x,y,w,h,index}=boxes.get(type)
+  const column=w*.88/data.length
+  data.forEach((_,k)=>{
+   const selected=weekly&&k===highlight
+   overlays+=weekBox(900+100*index+k,x+w*.105+k*column+column*.04,y+h*.25,column*.92,h*.72,selected)
+  })
+  files[key]=files[key].replace(/<c:ser>.*?<c:invertIfNegative/g,ser=>ser.replace('<a:ln cmpd="sng"><a:noFill/></a:ln>','<a:ln w="10500"><a:solidFill><a:srgbClr val="'+(ser.includes('accent1')?'234E93':'676767')+'"/></a:solidFill></a:ln>'))
+  const plot='<c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/><c:wMode val="factor"/><c:hMode val="factor"/><c:x val="0.105"/><c:y val="0.30"/><c:w val="0.88"/><c:h val="0.56"/></c:manualLayout></c:layout>'
+  files[key]=files[key].replace('<c:layout/>',plot)
   if(weekly){
-   const plot='<c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/><c:wMode val="factor"/><c:hMode val="factor"/><c:x val="0.105"/><c:y val="0.30"/><c:w val="0.88"/><c:h val="0.56"/></c:manualLayout></c:layout>'
-   files[key]=files[key].replace('<c:layout/>',plot).replace('<c:v>Done</c:v>','<c:v>Approved</c:v>')
+   files[key]=files[key].replace('<c:v>Done</c:v>','<c:v>Approved</c:v>')
    if(i===4)headings[1]='Approved'
   }else{
   files[key]=files[key].replace(/<a:t>[^<]*<\/a:t>/,'<a:t>'+xml(categoryTitles[type])+'</a:t>')
   files[key]=files[key].replace(/<c:title>.*?<\/c:title>/s,t=>t.replaceAll('b="0"','b="1"').replaceAll('757575','083C92').replace(/sz="\d+"/g,active.length<=2?'sz="1700"':'sz="1350"'))
-  if(i>2)files[key]=files[key].replace('<c:legendPos val="t"/>','<c:legendPos val="b"/>')
+
   files[key]=files[key].replaceAll('<c:dLbls><c:spPr>', '<c:dLbls><c:numFmt formatCode="#,##0;-#,##0;;" sourceLinked="0"/><c:spPr>')
   if(i===2&&data.length>8)files[key]=files[key].replaceAll('sz="900"','sz="800"').replaceAll('sz="1000"','sz="800"')
   }
