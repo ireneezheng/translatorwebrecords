@@ -126,7 +126,7 @@ function pagesFor(list){
     let values=i===3?[shortDate(r.date),num(r.approved),num(r.ongoing),num(r.amount)]:i===0?[pos+1,r.name,r.info||'–',shortDate(r.date),num(r.amount)]:i===1?[pos+1,r.name,shortDate(r.start),shortDate(r.target),shortDate(r.end),age,r.amount==null?'–':num(r.amount),r.status,r.info||'–']:[pos+1,r.name,r.status,r.info||'–']
     let lines=Math.max(...values.map((v,k)=>String(v).split('\n').reduce((n,t)=>n+Math.max(1,Math.ceil(t.replace(/[^\x00-\x7f]/g,'xx').length/widths[k])),0)))
     let h=Math.min(4.8,lines*[.195,.205,.2,.22][i]+.04)
-    if(y+height+h+(i===0?.25:0)>6.93)break
+    if(y+height+h+(i===0?.25:i>=2&&pos===a.length-1?.32:0)>6.93)break
     let k=0
     let tr=row.replace(/<a:tr h="\d+"/,'<a:tr h="'+Math.round(h*914400)+'"').replaceAll('__VALUE__',()=>xml(values[k++]))
     if(i===1&&r.status==='Ongoing')tr=tr.replaceAll('C6EFCE','FFEB9C').replaceAll('006100','9C6500')
@@ -135,6 +135,13 @@ function pagesFor(list){
    }
    if(!body){flush();continue}
    if(!i&&pos===a.length){body+=foot.replace('__SUM__',num(sum(a,0)));height+=.24}
+   if(i>=2&&pos===a.length){
+    const totals=i===2?['','Overall documents · '+num(a.length),num(done(a))+' done',num(a.length-done(a))+' ongoing']:
+     ['Overall',num(a.reduce((n,r)=>n+r.approved,0)),num(a.reduce((n,r)=>n+r.ongoing,0)),num(sum(a,3))]
+    let column=0
+    body+=row.replace(/<a:tr h="\d+"/,'<a:tr h="292608"').replaceAll('__VALUE__',()=>xml(totals[column++])).replaceAll('FFEB9C','E1EDFF').replaceAll('9C6500','083C92').replaceAll('FFFFFF','E1EDFF').replaceAll(' b="0"',' b="1"')
+    height+=.32
+   }
    content+=tableFrame.replace(/<a:off x="(\d+)" y="\d+"/,'<a:off x="$1" y="'+Math.round(y*914400)+'"').replace(/<a:ext cx="(\d+)" cy="\d+"/,'<a:ext cx="$1" cy="'+Math.round(height*914400)+'"').replace('__ROWS__',()=>head+body)
    y+=height+.19
    if(pos<a.length)flush()
@@ -263,7 +270,7 @@ $('#ppt').onclick=()=>{
   const warning=(excluded?' Entries with only a month are included only for full months.':'')+(list.some(r=>r.reportIndex!=null)?' Document Creation uses December reporting dates for month-only imports.':'')
   if(!list.length&&!(week&&buckets.some(b=>b[1].length))){hint.textContent='No matching entries for these dates.'+warning;return}
   const count=(include?pagesFor(list).length:0)+2
-  const items=categoryOrder.filter(i=>subset(list,i).length).map(i=>num(sum(list,i))+' '+['min','words','created documents','approvals'][i])
+  const items=categoryOrder.filter(i=>subset(list,i).length).map(i=>{const a=subset(list,i);return i===2?num(a.length)+' documents ('+done(a)+' done, '+(a.length-done(a))+' ongoing)':num(sum(list,i))+' '+['min','words','','approvals'][i]})
   hint.textContent=count+(count===1?' slide · ':' slides · ')+(items.join(' · ')||'No detail rows')+'. '+(match?'Uses the December sample cutoff and sample approval totals where no manual counts exist. ':'')+(week?'W'+week+' is highlighted. Later weeks show zero.':'Charts grouped by '+step+'.')+warning
   b.disabled=false
   return {match,detail,include,range}
