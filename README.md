@@ -9,3 +9,5 @@ Enter dates as DD-MM-YYYY. Stored dates use ISO format to preserve older backups
 For selections within one Sunday-to-Saturday week the Summary slide shows all four categories, compares earlier weeks and highlights the selected week. Later slots show zero. W1 starts on the first Sunday. W5 appears only for months with five Sundays. The starting Sunday determines the month even across New Year. Calendar reports retain their selected dates. Detail tables use the selected dates only. The optional December 2026 sample grouping applies the supplied reporting cutoffs and sample approval counts if manual approval totals are missing.
 
 Weekly slides average the weeks shown through the highlighted week. Later placeholders are excluded. Other translation charts average periods with logged work. Document Approvals and Document Creation stay visible even when empty.
+
+Three month-only Document Creation imports from the December template use reporting dates in December W1. Entering an exact date overrides the assignment.

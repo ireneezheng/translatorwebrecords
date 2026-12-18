@@ -61,11 +61,9 @@ function weekBox(id,x,y,width,height){
 }
 function gather(match=false,range=selectedDates(),detail=false){
  const [from,to]=range
- const all=rows.concat(approvalRows()).filter(r=>!match||r.date!=='2026-11-30').map(r=>{
+ const all=reportingRows().filter(r=>!match||r.date!=='2026-11-30').map(r=>{
   let bucket=r.date
   if(match&&r.id==='1-183'&&bucket==='2026-12-09')bucket='2026-12-06'
-  if(match&&r.id==='3-89'&&bucket==='2026-11')bucket='2026-12-06'
-  if(match&&['3-90','3-91'].includes(r.id)&&bucket==='2026-11')bucket='2026-12-07'
   return {...r,bucket}
  })
  const fullMonth=d=>from<=d+'-01'&&to>=monthEnd(d)
@@ -262,7 +260,7 @@ $('#ppt').onclick=()=>{
   if(range[1]<range[0]){hint.textContent='The end date must be on or after the start date.';return}
   const match=sample&&$('#grouping').value==='sample'
   const {list,excluded,step,week,buckets}=gather(match,range,detail)
-  const warning=excluded?' Entries with only a month are included only for full months.':''
+  const warning=(excluded?' Entries with only a month are included only for full months.':'')+(list.some(r=>r.reportIndex!=null)?' Document Creation uses December reporting dates for month-only imports.':'')
   if(!list.length&&!(week&&buckets.some(b=>b[1].length))){hint.textContent='No matching entries for these dates.'+warning;return}
   const count=(include?pagesFor(list).length:0)+2
   const items=categoryOrder.filter(i=>subset(list,i).length).map(i=>num(sum(list,i))+' '+['min','words','created documents','approvals'][i])
