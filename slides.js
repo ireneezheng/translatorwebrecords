@@ -55,9 +55,9 @@ function compareWeeks(all,list,from,to,detail){
  }
  return {buckets,highlight:current,week:current+1}
 }
-function weekBox(id,x,y,width,height,selected){
+function weekBox(id,x,y,width,height){
  const u=n=>Math.round(n*914400)
- return '<p:sp><p:nvSpPr><p:cNvPr id="'+id+'" name="Period highlight '+id+'"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="'+u(x)+'" y="'+u(y)+'"/><a:ext cx="'+u(width)+'" cy="'+u(height)+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFE67B"><a:alpha val="'+(selected?24000:9500)+'"/></a:srgbClr></a:solidFill><a:ln w="'+(selected?16500:7500)+'"><a:solidFill><a:srgbClr val="'+(selected?'E22C27':'E1B04A')+'"/></a:solidFill></a:ln></p:spPr></p:sp>'
+ return '<p:sp><p:nvSpPr><p:cNvPr id="'+id+'" name="Period highlight '+id+'"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="'+u(x)+'" y="'+u(y)+'"/><a:ext cx="'+u(width)+'" cy="'+u(height)+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="FFE67B"><a:alpha val="24000"/></a:srgbClr></a:solidFill><a:ln w="16500"><a:solidFill><a:srgbClr val="E22C27"/></a:solidFill></a:ln></p:spPr></p:sp>'
 }
 function gather(match=false,range=selectedDates(),detail=false){
  const [from,to]=range
@@ -215,11 +215,9 @@ async function exportSlides(match,detail,include,range=selectedDates()){
   let j=0
   const {x,y,w,h,index}=boxes.get(type)
   const column=w*.88/data.length
-  data.forEach((_,k)=>{
-   const selected=weekly&&k===highlight
-   overlays+=weekBox(900+100*index+k,x+w*.105+k*column+column*.04,y+h*.25,column*.92,h*.72,selected)
-  })
-  files[key]=files[key].replace(/<c:ser>.*?<c:invertIfNegative/g,ser=>ser.replace('<a:ln cmpd="sng"><a:noFill/></a:ln>','<a:ln w="10500"><a:solidFill><a:srgbClr val="'+(ser.includes('accent1')?'234E93':'676767')+'"/></a:solidFill></a:ln>'))
+  // Weekly charts include future slots. Other charts can end with an undated group.
+  const k=weekly?highlight:data.length-1-(data.length>1&&data[data.length-1][0]==='Month only'?1:0)
+  if(k>=0&&k<data.length)overlays+=weekBox(900+100*index+k,x+w*.105+k*column+column*.04,y+h*.25,column*.92,h*.72)
   const plot='<c:layout><c:manualLayout><c:layoutTarget val="inner"/><c:xMode val="edge"/><c:yMode val="edge"/><c:wMode val="factor"/><c:hMode val="factor"/><c:x val="0.105"/><c:y val="0.30"/><c:w val="0.88"/><c:h val="0.56"/></c:manualLayout></c:layout>'
   files[key]=files[key].replace('<c:layout/>',plot)
   if(weekly){
