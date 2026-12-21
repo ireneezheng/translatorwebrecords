@@ -15,3 +15,5 @@ Three month-only Document Creation imports from the December template use report
 Full calendar months use the section 13 format. Summary charts compare months in the same year through the selected month. Details cover that month only. Notes and Others are optional fields for each export.
 
 Auto Detect uses Weekly for 1-7 days, Monthly for 8-31 days and Yearly for one full calendar year. Choose a format manually for other ranges. The selected dates always govern the tables. For long weekly exports, the charts focus on the last reporting month.
+
+Excel exports the chosen calendar year from all saved entries, independently of the active view. Use the Excel button and choose a year. Summary uses editable charts and formulas. The annual workbook keeps the four category sheets, with totals at the end. Month-only dates display their month and year.
