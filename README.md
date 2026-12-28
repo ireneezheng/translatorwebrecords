@@ -1,7 +1,11 @@
-# Worklog
-Static website. Publish the HTML, CSS and all JS files together at the site root. There is no build step. This copy includes company branding but no work records. Use private hosting if needed. Do not commit exported data or backups.
+# TranslatorWeb • Worklog
+Use a dedicated Supabase project, separate from DCC. Only the static app belongs on GitHub Pages. Never commit credentials, exports or backups.
 
-Use Data to save a backup from the original site and restore it in your new browser. Records are stored locally per site and browser. Back up regularly. Add entry > Document approvals saves daily approved and ongoing counts. Enter each item once per status. Saving the same date replaces the counts. Weekly, monthly and yearly reports sum the daily values.
+1. Run supabase/setup.sql once. Disable public signups, create a confirmed password user in Authentication and provision its UUID with the commented INSERT. Use the same verified email for Google. Only provisioned accounts can read and update their own report.
+2. Deploy translator-login from supabase/functions with JWT verification off for this pre-login endpoint. Keep privileged keys in the function environment only.
+3. Enable Google in Supabase Auth with the project's callback URL registered in Google OAuth. Set the Site URL and allowed redirect to https://ireneezheng.github.io/translatorwebrecords/
+4. Set config.js to the project URL and browser publishable key. Enable Pages from account / (root). Verify both login methods, sign-out and save/reload before migrating.
+5. In the original browser use Data → Download backup. After signing in here use Data → Restore from backup. Restore replaces this account's records and approval counts. Existing local records are never uploaded automatically.
 
 Select Weekly, Monthly or Yearly and choose PowerPoint. Every deck starts with the original cover followed by a summary with editable charts. Detailed tables are separated by category. The inclusive date range filters the data without printing a range header. Dates use DD-MM-YYYY. Month-only entries are counted for full months only.
 Enter dates as DD-MM-YYYY. Stored dates use ISO format to preserve older backups.

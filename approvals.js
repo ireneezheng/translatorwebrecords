@@ -33,11 +33,11 @@ function approvalFields(form,date,existing){
  }
  el.date.onchange=fill;fill()
 }
-function storeCounts(date,values){
+async function storeCounts(date,values){
  const next={...approvals}
  if(values)next[date]=values
  else delete next[date]
- if(validApprovals(next)&&save(rows,next)){
+ if(validApprovals(next)&&await save(rows,next)){
   dialog.close();anchor=date;filter=query=statusFilter='';render()
  }
 }

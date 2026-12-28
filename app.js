@@ -10,7 +10,7 @@ function art(i){
  return '<svg class="art" viewBox="0 0 120 120" aria-hidden="true"><defs><linearGradient id="g'+i+'" x2=".65" y2="1"><stop stop-color="'+['#8cbaff','#c5a7ff','#70e8d5'][i]+'"/><stop offset="1" stop-color="'+['#2858ef','#7543df','#02a48c'][i]+'"/></linearGradient></defs><g fill="'+colors[i]+'"><circle cx="60" cy="62" r="52" opacity=".075"/><circle cx="15" cy="81" r="4" opacity=".35"/><circle cx="101" cy="92" r="3" opacity=".55"/><circle cx="39" cy="12" r="3" opacity=".55"/></g>'+a[i]+'</svg>'
 }
 const iso=d=>d.toISOString().slice(0,10),today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Jakarta'}),day=s=>new Date(s+'T00:00:00Z'),shift=(d,n)=>iso(new Date(+day(d)+86400000*n)),fmt=(s,o)=>!s?'':!o?s.split('-').reverse().join('-'):new Date((s.length===7?s+'-01':s)+'T00:00:00Z').toLocaleDateString('en-GB',{timeZone:'UTC',...(s.length===7?{month:'short',year:'numeric'}:o)})
-let rows=[],view=0,mode=2,anchor=today(),metric=0,filter='',query='',statusFilter='',key='worklog-v1:'+location.pathname.replace(/index\.html$/,''),periodRows=[],groups=[]
+let rows=[],view=0,mode=2,anchor=today(),metric=0,filter='',query='',statusFilter='',periodRows=[],groups=[]
 const sum=(a,i)=>a.reduce((n,r)=>n+(r.type===i?r.amount||0:0),0),totals=a=>names.slice(0,3).map((_,i)=>sum(a,i)),subset=(a,i)=>a.filter(r=>r.type===i),done=a=>a.filter(r=>r.status==='Done').length
 const sunday=d=>shift(d,-day(d).getUTCDay())
 const weekNumber=d=>Math.ceil(Number(sunday(d).slice(-2))/7)
@@ -94,7 +94,7 @@ function csv(){
 }
 const dialog=$('dialog')
 function modal(title,body){$('#modal').innerHTML='<div class="row between"><h2>'+title+'</h2><button class=icon aria-label="Close" onclick="dialog.close()">'+icon(9)+'</button></div>'+body;dialog.showModal()}
-function save(a,counts=approvals){try{localStorage.setItem(key,JSON.stringify({rows:a,approvals:counts}));rows=a;approvals=counts;return true}catch{alert('Unable to save. Enable browser storage or free up space.');return false}}
+
 function parseWorkDate(value){
  if(!/^\d{2}-\d{2}-[1-9]\d{3}$/.test(value))return ''
  const s=value.split('-').reverse().join('-')
@@ -134,21 +134,14 @@ function edit(index=-1){
  el.status.onchange=()=>{el.end.value=el.status.value==='Done'?fmt(today()):'';validateDate(el.end);age()};el.end.oninput=el.target.oninput=age;age()
  }}
  el.type.onchange=fields;fields()
- if(!adding)$('#remove').onclick=()=>{let b=$('#remove');b.textContent='Confirm deletion';b.onclick=()=>{if(isApproval)return storeCounts(r.date,null);if(save(rows.filter(x=>x!==r))){dialog.close();render()}}}
- f.onsubmit=e=>{e.preventDefault();if(+el.type.value===3)return storeCounts(parseWorkDate(el.date.value),[+el.approved.value,+el.ongoing.value]);let o=Object.fromEntries(new FormData(f));for(const k of ['date','start','target','end'])if(k in o)o[k]=parseWorkDate(o[k]);o.type=+o.type;o.status=o.status||'Done';o.amount=o.type===2?1:o.amount===''?null:+o.amount;o.date=o.end||o.start||o.date||r.date;o.id=r.id||crypto.randomUUID()
+ if(!adding)$('#remove').onclick=()=>{let b=$('#remove');b.textContent='Confirm deletion';b.onclick=async()=>{if(isApproval)return storeCounts(r.date,null);if(await save(rows.filter(x=>x!==r))){dialog.close();render()}}}
+ f.onsubmit=async e=>{e.preventDefault();if(+el.type.value===3)return storeCounts(parseWorkDate(el.date.value),[+el.approved.value,+el.ongoing.value]);let o=Object.fromEntries(new FormData(f));for(const k of ['date','start','target','end'])if(k in o)o[k]=parseWorkDate(o[k]);o.type=+o.type;o.status=o.status||'Done';o.amount=o.type===2?1:o.amount===''?null:+o.amount;o.date=o.end||o.start||o.date||r.date;o.id=r.id||crypto.randomUUID()
  if(o.end&&o.start>o.end&&!confirm('End date is before start date. Save anyway?'))return
- if(!o.name.trim())return;let a=rows.slice();a[index<0?a.length:index]=o;if(save(a)){dialog.close();anchor=o.date.length===7?o.date+'-01':o.date;filter=query=statusFilter='';render()}}
+ if(!o.name.trim())return;let a=rows.slice();a[index<0?a.length:index]=o;if(await save(a)){dialog.close();anchor=o.date.length===7?o.date+'-01':o.date;filter=query=statusFilter='';render()}}
 }
 $('#prev').innerHTML=icon(5);$('#next').innerHTML=icon(6);$('#add').innerHTML=icon(4)+'Add entry';$('#dataBtn').innerHTML=icon(3)+'Data'
 $('#add').onclick=()=>edit();$('#prev').onclick=()=>move(-1);$('#next').onclick=()=>move(1)
 $('#when').onclick=()=>{modal('Go to date','<form>'+field('Choose a day in the reporting period','day',anchor,'date','required')+'<div class="row between"><button type=button id=today>Today</button><button class=primary>Apply</button></div></form>');$('#today').onclick=()=>{anchor=today();dialog.close();render()};$('form').onsubmit=e=>{e.preventDefault();anchor=parseWorkDate(e.target.elements.day.value);dialog.close();render()}}
-$('#dataBtn').onclick=()=>modal('Your data','<p>'+rows.length+' entries in this browser. Save a backup before clearing browser data, switching devices or moving to GitHub Pages. Keep the backup private.</p><div class=grid><button class=primary onclick="download(\'Worklog-'+fmt(today())+'.json\',JSON.stringify({rows,approvals}),\'application/json\')">Download backup</button><button onclick="document.querySelector(\'#file\').click()">Restore from backup</button></div>')
+$('#dataBtn').onclick=()=>modal('Your data','<p>'+rows.length+' entries in this account. Keep your backup private.</p><div class=grid><button class=primary onclick="download(\'Worklog-'+fmt(today())+'.json\',JSON.stringify({rows,approvals}),\'application/json\')">Download backup</button><button onclick="document.querySelector(\'#file\').click()">Restore from backup</button></div>')
 $('#file').onchange=async e=>{try{let raw=JSON.parse(await e.target.files[0].text()),a=Array.isArray(raw)?raw:raw.rows,counts=Array.isArray(raw)?approvals:raw.approvals;if(!validApprovals(counts)||!Array.isArray(a)||!a.every(r=>[0,1,2].includes(r.type)&&typeof r.name==='string'&&['Ongoing','Done'].includes(r.status)&&/^\d{4}-\d\d(-\d\d)?$/.test(r.date)&&iso(day(r.date.length===7?r.date+'-01':r.date)).startsWith(r.date)&&(r.amount===null||Number.isSafeInteger(r.amount)&&r.amount>=0)&&[r.info,r.start,r.target,r.end,r.notes].every(x=>x==null||typeof x==='string')))throw Error()
- if(confirm('Replace all '+rows.length+' entries with '+a.length+' entries and the saved approval counts?')&&save(a,counts)){dialog.close();render()}}catch{alert('Please select a valid Worklog JSON backup.')}e.target.value=''}
-async function init(){
- let saved=localStorage.getItem(key)
- rows=saved?JSON.parse(saved):[]
- if(!Array.isArray(rows)){approvals=rows.approvals||{};rows=rows.rows}
- render()
-}
-init().catch(()=>$('#body').textContent='Unable to load work history. Check browser storage and reload the page.')
+ if(confirm('Replace all '+rows.length+' entries with '+a.length+' entries and the saved approval counts?')&&await save(a,counts)){dialog.close();render()}}catch{alert('Please select a valid Worklog JSON backup.')}e.target.value=''}

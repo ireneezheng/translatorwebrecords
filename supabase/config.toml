@@ -1,0 +1,2 @@
+[functions.translator-login]
+verify_jwt = false
